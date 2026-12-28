@@ -23,6 +23,7 @@ import { RootStackParamList } from '../navigation/AppNavigator';
 import { Feather as Icon } from '@expo/vector-icons';
 import DatePicker from 'react-native-date-picker';
 import { CalendarDateModal } from '../components/CalendarDateModal';
+import { AppNotify } from '../utils/appNotify';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SavedKundali } from '../data/mockKundali';
 import { kundaliApi, mapApiToSavedKundali } from '../api/kundali';
@@ -152,10 +153,11 @@ const KundaliScreen = () => {
     const gender = createDetails.gender;
 
     if (!name || !dob || !tob || !place) {
-      Alert.alert(
-        t('common.required', 'आवश्यक जानकारी'),
-        t('kundali.fill_all_fields', 'कृपया पूरा नाम, जन्मतिथि, जन्मसमय और जन्म स्थान भरें।')
-      );
+      AppNotify.show({
+        type: 'error',
+        text1: t('common.required', 'आवश्यक जानकारी'),
+        text2: t('kundali.fill_all_fields', 'कृपया पूरा नाम, जन्मतिथि, जन्मसमय और जन्म स्थान भरें।'),
+      });
       return;
     }
 

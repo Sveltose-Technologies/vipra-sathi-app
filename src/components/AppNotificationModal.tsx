@@ -1,12 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
-  Modal,
   View,
   Text,
-  TouchableOpacity,
   StyleSheet,
-  TouchableWithoutFeedback,
+  Animated,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather as Icon } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { AppNotify, NotifyPayload, NotifyType } from '../utils/appNotify';
@@ -15,16 +14,24 @@ const PRIMARY_MAROON = '#8B1D1D';
 
 export const AppNotificationModal: React.FC = () => {
   const { isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
   const [payload, setPayload] = useState<NotifyPayload | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const anim = useRef(new Animated.Value(0)).current;
 
-  const hideModal = () => {
+  const hideToast = () => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    setVisible(false);
+    Animated.timing(anim, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => {
+      setVisible(false);
+    });
   };
 
   useEffect(() => {
@@ -36,13 +43,17 @@ export const AppNotificationModal: React.FC = () => {
 
       setPayload(nextPayload);
       setVisible(true);
+      anim.setValue(0);
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }).start();
 
-      const autoDuration =
-        nextPayload.duration ?? (nextPayload.type === 'error' ? 4500 : 3200);
+      const autoDuration = nextPayload.duration ?? 3000;
       if (autoDuration > 0) {
         timerRef.current = setTimeout(() => {
-          setVisible(false);
-          timerRef.current = null;
+          hideToast();
         }, autoDuration);
       }
     });
@@ -55,186 +66,126 @@ export const AppNotificationModal: React.FC = () => {
     };
   }, []);
 
-  if (!payload) return null;
+  if (!visible || !payload) return null;
 
   const type: NotifyType = payload.type || 'info';
 
-  // Flat Maroon & White Theme Tokens (Zero elevation / shadows)
-  const cardBg = isDark ? '#1E1E1E' : '#FFFFFF';
-  const borderCol = isDark ? '#2D2D2D' : '#EFECE8';
-  const textPrimary = isDark ? '#F3F4F6' : '#1C1917';
-  const textMuted = isDark ? '#9CA3AF' : '#78716C';
-  const accentMaroon = isDark ? '#FCA5A5' : PRIMARY_MAROON;
+  // Vipra Saarthi Maroon & Cream Theme Tokens (Zero elevation / shadows)
+  const cardBg = isDark ? '#2B1B1B' : PRIMARY_MAROON;
+  const borderCol = isDark ? '#5C2424' : '#731515';
+  const accentCol = isDark ? '#FCA5A5' : '#FDE8E8';
+  const textPrimary = isDark ? '#F8E6CE' : '#FFFFFF';
+  const textMuted = isDark ? '#E5C8A8' : '#FDE8E8';
+  const badgeBg = isDark ? '#3D2222' : 'rgba(255, 255, 255, 0.16)';
+  const badgeBorder = isDark ? '#6E2B2B' : 'rgba(255, 255, 255, 0.28)';
 
-  const getTypeMeta = () => {
+  const getTypeIcon = () => {
     switch (type) {
       case 'success':
-        return {
-          icon: 'check-circle' as const,
-          color: isDark ? '#34D399' : '#15803D',
-          badgeBg: isDark ? '#122920' : '#ECFDF5',
-          badgeBorder: isDark ? '#1F4D3A' : '#BBF7D0',
-        };
+        return 'check-circle' as const;
       case 'error':
-        return {
-          icon: 'alert-circle' as const,
-          color: isDark ? '#F87171' : '#B91C1C',
-          badgeBg: isDark ? '#2B1616' : '#FEF2F2',
-          badgeBorder: isDark ? '#5C2424' : '#FECACA',
-        };
+        return 'alert-circle' as const;
       case 'warning':
-        return {
-          icon: 'alert-triangle' as const,
-          color: isDark ? '#FBBF24' : '#B45309',
-          badgeBg: isDark ? '#2D2312' : '#FFFBEB',
-          badgeBorder: isDark ? '#5C461E' : '#FDE68A',
-        };
+        return 'alert-triangle' as const;
       case 'info':
       default:
-        return {
-          icon: 'info' as const,
-          color: accentMaroon,
-          badgeBg: isDark ? '#2B1B1B' : '#FFF0ED',
-          badgeBorder: isDark ? '#5C2424' : '#F2D8D5',
-        };
+        return 'info' as const;
     }
   };
 
-  const meta = getTypeMeta();
+  const iconName = getTypeIcon();
+  const translateY = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [24, 0],
+  });
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={hideModal}
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.toastWrapper,
+        { bottom: Math.max(insets.bottom + 14, 24) },
+      ]}
     >
-      <TouchableWithoutFeedback onPress={hideModal}>
-        <View style={styles.backdrop}>
-          <TouchableWithoutFeedback>
-            <View
-              style={[
-                styles.modalCard,
-                {
-                  backgroundColor: cardBg,
-                  borderColor: borderCol,
-                },
-              ]}
-            >
-              <View style={styles.topRow}>
-                <View
-                  style={[
-                    styles.iconBadge,
-                    {
-                      backgroundColor: meta.badgeBg,
-                      borderColor: meta.badgeBorder,
-                    },
-                  ]}
-                >
-                  <Icon name={meta.icon} size={18} color={meta.color} />
-                </View>
-
-                <View style={styles.textCol}>
-                  <Text style={[styles.titleText, { color: textPrimary }]}>
-                    {payload.text1}
-                  </Text>
-                  {Boolean(payload.text2 && payload.text2.trim()) && (
-                    <Text style={[styles.messageText, { color: textMuted }]}>
-                      {payload.text2}
-                    </Text>
-                  )}
-                </View>
-
-                <TouchableOpacity
-                  onPress={hideModal}
-                  style={styles.closeBtn}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  activeOpacity={0.7}
-                >
-                  <Icon name="x" size={16} color={textMuted} />
-                </TouchableOpacity>
-              </View>
-
-              <View style={[styles.footerRow, { borderTopColor: borderCol }]}>
-                <TouchableOpacity
-                  style={[styles.okBtn, { backgroundColor: PRIMARY_MAROON }]}
-                  onPress={hideModal}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.okBtnText}>ठीक है</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </TouchableWithoutFeedback>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.toastCard,
+          {
+            backgroundColor: cardBg,
+            borderColor: borderCol,
+            borderLeftColor: accentCol,
+            opacity: anim,
+            transform: [{ translateY }],
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.iconBadge,
+            {
+              backgroundColor: badgeBg,
+              borderColor: badgeBorder,
+            },
+          ]}
+        >
+          <Icon name={iconName} size={17} color={accentCol} />
         </View>
-      </TouchableWithoutFeedback>
-    </Modal>
+
+        <View style={styles.textCol}>
+          <Text style={[styles.titleText, { color: textPrimary }]} numberOfLines={2}>
+            {payload.text1}
+          </Text>
+          {Boolean(payload.text2 && payload.text2.trim()) && (
+            <Text style={[styles.messageText, { color: textMuted }]} numberOfLines={3}>
+              {payload.text2}
+            </Text>
+          )}
+        </View>
+      </Animated.View>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    justifyContent: 'center',
+  toastWrapper: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 9999,
     alignItems: 'center',
-    paddingHorizontal: 24,
   },
-  modalCard: {
+  toastCard: {
     width: '100%',
-    maxWidth: 340,
+    maxWidth: 420,
+    flexDirection: 'row',
+    alignItems: 'center',
     borderRadius: 12,
     borderWidth: 1,
-    overflow: 'hidden',
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: 14,
+    borderLeftWidth: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
   },
   iconBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 11,
   },
   textCol: {
     flex: 1,
-    paddingTop: 1,
   },
   titleText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
-    lineHeight: 18,
+    lineHeight: 17,
   },
   messageText: {
     fontSize: 11.5,
-    marginTop: 4,
+    marginTop: 2,
     lineHeight: 16,
-  },
-  closeBtn: {
-    padding: 2,
-    marginLeft: 6,
-  },
-  footerRow: {
-    borderTopWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
-  okBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  okBtnText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '700',
   },
 });

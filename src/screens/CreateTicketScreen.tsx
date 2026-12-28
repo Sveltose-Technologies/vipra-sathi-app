@@ -22,6 +22,7 @@ import { useTickets } from '../hooks/useTickets';
 import { TicketCategoryType } from '../types/ticket';
 import CustomDropdown from '../components/CustomDropdown';
 import { ticketApi } from '../api/ticket';
+import { AppNotify } from '../utils/appNotify';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -126,12 +127,13 @@ const CreateTicketScreen = () => {
       });
       navigation.goBack();
     } catch (error) {
-      Alert.alert(
-        isHi ? 'त्रुटि' : 'Error',
-        isHi
+      AppNotify.show({
+        type: 'error',
+        text1: isHi ? 'त्रुटि' : 'Error',
+        text2: isHi
           ? 'टिकट बनाने में समस्या आई। कृपया पुनः प्रयास करें।'
           : 'Failed to create ticket. Please try again.',
-      );
+      });
     } finally {
       setIsSubmitting(false);
     }

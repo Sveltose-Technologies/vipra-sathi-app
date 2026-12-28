@@ -62,22 +62,7 @@ const MenuScreen = () => {
   };
 
   const handleLogoutPress = () => {
-    Alert.alert(
-      isHi ? 'लॉग आउट' : 'Log Out',
-      isHi
-        ? 'क्या आप वाकई अपने खाते से लॉग आउट करना चाहते हैं?'
-        : 'Are you sure you want to log out of your account?',
-      [
-        { text: isHi ? 'रद्द करें' : 'Cancel', style: 'cancel' },
-        {
-          text: isHi ? 'लॉग आउट' : 'Log Out',
-          style: 'destructive',
-          onPress: () => {
-            logout();
-          },
-        },
-      ],
-    );
+    logout();
   };
 
   // Preserve ALL existing sections and menu options without removing any

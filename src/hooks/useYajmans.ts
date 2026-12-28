@@ -59,10 +59,17 @@ export const useYajmans = () => {
       date: yajmanData.kycDate,
       remark: yajmanData.remark,
     };
-    // Remove undefined and empty string fields for optional attributes
+    // Trim string values and remove undefined/empty string fields for optional attributes
     Object.keys(payload).forEach(key => {
       const val = payload[key as keyof YajmanApiPayload];
-      if (val === undefined || (val === '' && key !== 'userId' && key !== 'name' && key !== 'callingMobileNumber')) {
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (trimmed === '' && key !== 'userId' && key !== 'name' && key !== 'callingMobileNumber') {
+          delete payload[key as keyof YajmanApiPayload];
+        } else {
+          (payload as any)[key] = trimmed;
+        }
+      } else if (val === undefined) {
         delete payload[key as keyof YajmanApiPayload];
       }
     });
@@ -122,7 +129,7 @@ export const useYajmans = () => {
       if (err?.response?.status === 404) {
         setYajmans([]);
       } else {
-        console.error('Failed to load yajmans:', err);
+        console.warn('Failed to load yajmans:', err);
         setError('Failed to load yajmans');
       }
     } finally {
@@ -154,7 +161,7 @@ export const useYajmans = () => {
       await loadYajmans(); // Refresh list from server
       return response;
     } catch (err) {
-      console.error('Failed to create yajman:', err);
+      console.warn('Failed to create yajman:', err);
       throw err;
     }
   };
@@ -177,7 +184,7 @@ export const useYajmans = () => {
 
       await loadYajmans();
     } catch (err) {
-      console.error('Failed to update yajman:', err);
+      console.warn('Failed to update yajman:', err);
       throw err;
     }
   };

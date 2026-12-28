@@ -150,21 +150,33 @@ const YajmanFormScreen = () => {
     }
 
     // Validation
+    const trimmedName = formData.name.trim();
+    const trimmedMobile = formData.callingMobile.trim();
+    const trimmedEmail = formData.email.trim();
     const newErrors: Record<string, string> = {};
-    if (!formData.name.trim()) newErrors.name = 'यजमान का नाम आवश्यक है';
-    if (!formData.callingMobile.trim()) newErrors.callingMobile = 'मोबाइल नंबर आवश्यक है';
+    if (!trimmedName) newErrors.name = isHi ? 'यजमान का नाम आवश्यक है' : 'Yajman name is required';
+    if (!trimmedMobile) newErrors.callingMobile = isHi ? 'मोबाइल नंबर आवश्यक है' : 'Mobile number is required';
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       AppNotify.show({
         type: 'error',
-        text1: 'आवश्यक जानकारी भरें',
-        text2: 'कृपया नाम और मोबाइल नंबर दर्ज करें',
+        text1: isHi ? 'आवश्यक जानकारी भरें' : 'Required Details',
+        text2: isHi ? 'कृपया नाम और मोबाइल नंबर दर्ज करें' : 'Please enter name and mobile number',
       });
       return;
     }
 
-    if (categories.length > 0 && (!formData.categoryId || formData.categoryId.length === 0)) {
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      AppNotify.show({
+        type: 'error',
+        text1: isHi ? 'अमान्य ईमेल' : 'Invalid Email',
+        text2: isHi ? 'कृपया सही ईमेल पता दर्ज करें' : 'Please enter a valid email address',
+      });
+      return;
+    }
+
+    if (!formData.categoryId || formData.categoryId.length === 0) {
       AppNotify.show({
         type: 'error',
         text1: isHi ? 'श्रेणी आवश्यक है' : 'Category Required',
@@ -179,7 +191,14 @@ const YajmanFormScreen = () => {
 
       const payload = {
         ...formData,
-        whatsappMobile: sameAsCalling ? formData.callingMobile : formData.whatsappMobile,
+        name: trimmedName,
+        email: trimmedEmail,
+        callingMobile: trimmedMobile,
+        whatsappMobile: sameAsCalling ? trimmedMobile : formData.whatsappMobile.trim(),
+        city: formData.city.trim(),
+        state: formData.state.trim(),
+        address: formData.address.trim(),
+        remark: formData.remark.trim(),
         birthday: formatDate(dates.birthday),
         anniversary: formatDate(dates.anniversary),
         yearlyProgramDate: formatDate(dates.yearlyProgramDate),
@@ -193,11 +212,18 @@ const YajmanFormScreen = () => {
       }
 
       navigation.goBack();
-    } catch (error) {
+    } catch (error: any) {
+      const apiMsg =
+        error?.response?.data?.message ||
+        error?.response?.data?.errors?.[0];
       AppNotify.show({
         type: 'error',
         text1: isHi ? 'त्रुटि' : 'Error',
-        text2: isHi ? 'यजमान सहेजने में विफल। कृपया पुनः प्रयास करें।' : 'Failed to save Yajman. Please try again.',
+        text2:
+          apiMsg ||
+          (isHi
+            ? 'यजमान सहेजने में विफल। कृपया पुनः प्रयास करें।'
+            : 'Failed to save Yajman. Please try again.'),
       });
     } finally {
       setIsSubmitting(false);

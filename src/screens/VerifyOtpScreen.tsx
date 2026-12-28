@@ -71,12 +71,6 @@ const VerifyOtpScreen = ({ route, navigation }: any) => {
       },
       token,
     );
-
-    AppNotify.show({
-      type: 'success',
-      text1: isHi ? 'सत्यापित' : 'Verified',
-      text2: isHi ? 'लॉगिन सफल रहा।' : 'OTP verified successfully.',
-    });
   };
 
   const handleVerify = async () => {
