@@ -15,7 +15,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { useTheme } from '../theme/ThemeContext';
 import { Feather as Icon } from '@expo/vector-icons';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 import ModernVedicChart, { ChartPlanet } from '../components/ModernVedicChart';
+import { buildVipraLetterheadHtml } from '../utils/pdfLetterhead';
+import { AppNotify } from '../utils/appNotify';
 
 type KundaliGeneratedRouteProp = RouteProp<RootStackParamList, 'KundaliGenerated'>;
 
@@ -271,11 +275,65 @@ const KundaliGeneratedScreen: React.FC = () => {
     }
   };
 
-  const handleExport = () => {
-    Alert.alert(
-      'कुंडली एक्सपोर्ट',
-      `${name} की जन्म कुंडली PDF रिपोर्ट के रूप में तैयार की जा रही है।`
-    );
+  const handleExport = async () => {
+    try {
+      const html = await buildVipraLetterheadHtml({
+        reportTitle: `जन्म कुंडली विवरण — ${name}`,
+        isHi: true,
+        bodyStyles: `
+          .info-box { background: #FAF4EC; border: 1px solid #EAD8C3; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; font-size: 12px; }
+          .info-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+          .info-item { width: 48%; }
+          .section-title { color: #8B1D1D; font-size: 13.5px; font-weight: 700; border-bottom: 1px solid #EFECE8; padding-bottom: 4px; margin: 14px 0 8px 0; }
+          table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-bottom: 14px; }
+          th { background: #8B1D1D; color: #FFFFFF; padding: 7px 8px; text-align: left; }
+          td { padding: 7px 8px; border-bottom: 1px solid #EFECE8; }
+        `,
+        bodyContent: `
+          <div class="info-box">
+            <div class="info-grid">
+              <div class="info-item"><strong>नाम:</strong> ${name}</div>
+              <div class="info-item"><strong>जन्म तिथि:</strong> ${dob}</div>
+              <div class="info-item"><strong>जन्म समय:</strong> ${tob}</div>
+              <div class="info-item"><strong>जन्म स्थान:</strong> ${place}</div>
+              <div class="info-item"><strong>लग्न:</strong> मकर (Capricorn)</div>
+              <div class="info-item"><strong>चन्द्र राशि:</strong> धनु (Sagittarius)</div>
+              <div class="info-item"><strong>नक्षत्र:</strong> मूल (चरण 2)</div>
+              <div class="info-item"><strong>योग / करण:</strong> सिद्धि / बव</div>
+            </div>
+          </div>
+
+          <div class="section-title">विंशोत्तरी महादशा विवरण</div>
+          <table>
+            <thead>
+              <tr>
+                <th>ग्रह</th>
+                <th>अवधि</th>
+                <th>प्रारंभ / समाप्ति</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${VIMSHOTTARI_DASHAS.map(
+                (d) => `
+                <tr>
+                  <td><strong>${d.planet}</strong></td>
+                  <td>${d.duration}</td>
+                  <td>${d.start} – ${d.end}</td>
+                </tr>`,
+              ).join('')}
+            </tbody>
+          </table>
+        `,
+      });
+      const { uri } = await Print.printToFileAsync({ html, base64: false });
+      await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });
+    } catch (error) {
+      AppNotify.show({
+        type: 'error',
+        text1: 'त्रुटि',
+        text2: 'कुंडली PDF तैयार करने में असमर्थ।',
+      });
+    }
   };
 
   const getSubDashas = (mahaPlanet: string) => {

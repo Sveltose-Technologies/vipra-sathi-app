@@ -19,6 +19,7 @@ import { Feather as Icon } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { buildVipraLetterheadHtml } from '../utils/pdfLetterhead';
 
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { useTheme } from '../theme/ThemeContext';
@@ -163,46 +164,32 @@ const KundaliMatchingResultScreen: React.FC = () => {
     }
   };
 
-  // Export PDF Report with Branding
+  // Export PDF Report with Vipra Saarthi Letterhead
   const handleExportPdf = async () => {
     try {
       setIsExporting(true);
 
-      const html = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="utf-8">
-          <title>कुंडली मिलान परिणाम</title>
-          <style>
-            body { font-family: 'Helvetica Neue', Arial, sans-serif; color: #111827; padding: 24px; margin: 0; background: #fff; }
-            .header { text-align: center; border-bottom: 2px solid #8B1D1D; padding-bottom: 12px; margin-bottom: 16px; }
-            .header h1 { color: #8B1D1D; font-size: 22px; margin: 0 0 4px 0; }
-            .header p { color: #6B7280; font-size: 12px; margin: 0; }
-            .couple-card { display: flex; justify-content: space-between; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px; margin-bottom: 16px; background: #FAF5EE; }
-            .couple-col { width: 48%; }
-            .couple-col h3 { color: #8B1D1D; font-size: 14px; margin: 0 0 4px 0; }
-            .couple-col p { font-size: 11px; margin: 2px 0; color: #374151; }
-            .score-box { background: #8B1D1D; color: #fff; border-radius: 8px; padding: 14px; text-align: center; margin-bottom: 16px; }
-            .score-box h2 { font-size: 28px; margin: 0; }
-            .score-box p { font-size: 13px; margin: 4px 0 0 0; opacity: 0.9; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 12px; }
-            th { background: #FAF5EE; color: #4B5563; padding: 8px; text-align: center; border: 1px solid #E5E7EB; }
-            th.left { text-align: left; }
-            td { padding: 8px; text-align: center; border: 1px solid #E5E7EB; }
-            td.left { text-align: left; font-weight: 600; }
-            .total-row { background: #FAF5EE; font-weight: bold; }
-            .section-title { color: #8B1D1D; font-size: 14px; border-bottom: 1px solid #E5E7EB; padding-bottom: 4px; margin: 16px 0 8px 0; }
-            .obs-item { font-size: 11px; color: #374151; margin-bottom: 6px; line-height: 1.4; }
-            .footer { text-align: center; margin-top: 24px; padding-top: 12px; border-top: 1px dashed #D1D5DB; font-size: 10px; color: #6B7280; }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <h1>🕉️ विप्र साथी • कुंडली मिलान विवरण 🕉️</h1>
-            <p>पारंपरिक अष्टकूट गुण मिलान एवं ज्योतिषीय विश्लेषण रिपोर्ट</p>
-          </div>
-
+      const html = await buildVipraLetterheadHtml({
+        reportTitle: isHi ? 'कुंडली मिलान विश्लेषण रिपोर्ट' : 'Kundali Matching Analysis Report',
+        isHi,
+        bodyStyles: `
+          .couple-card { display: flex; justify-content: space-between; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px; margin-bottom: 14px; background: #FAF5EE; }
+          .couple-col { width: 48%; }
+          .couple-col h3 { color: #8B1D1D; font-size: 13px; margin: 0 0 4px 0; }
+          .couple-col p { font-size: 11px; margin: 2px 0; color: #374151; }
+          .score-box { background: #8B1D1D; color: #fff; border-radius: 8px; padding: 12px; text-align: center; margin-bottom: 14px; }
+          .score-box h2 { font-size: 24px; margin: 0; }
+          .score-box p { font-size: 12px; margin: 4px 0 0 0; opacity: 0.92; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 11.5px; }
+          th { background: #FAF5EE; color: #4B5563; padding: 7px 8px; text-align: center; border: 1px solid #E5E7EB; }
+          th.left { text-align: left; }
+          td { padding: 7px 8px; text-align: center; border: 1px solid #E5E7EB; }
+          td.left { text-align: left; font-weight: 600; }
+          .total-row { background: #FAF5EE; font-weight: bold; }
+          .section-title { color: #8B1D1D; font-size: 13.5px; border-bottom: 1px solid #E5E7EB; padding-bottom: 4px; margin: 14px 0 8px 0; }
+          .obs-item { font-size: 11px; color: #374151; margin-bottom: 5px; line-height: 1.4; }
+        `,
+        bodyContent: `
           <div class="couple-card">
             <div class="couple-col">
               <h3>वधू: ${brideDetails.name}</h3>
@@ -234,15 +221,15 @@ const KundaliMatchingResultScreen: React.FC = () => {
             </thead>
             <tbody>
               ${KOOTA_DATA.map(
-        (row) => `
+                (row) => `
                 <tr>
                   <td>${row.id}</td>
                   <td class="left">${isHi ? row.nameHi : row.nameEn}</td>
                   <td>${row.max}</td>
                   <td>${row.obtained}</td>
                   <td style="color: ${row.statusColor}; font-weight: bold;">${isHi ? row.statusHi : row.statusEn}</td>
-                </tr>`
-      ).join('')}
+                </tr>`,
+              ).join('')}
               <tr class="total-row">
                 <td colspan="2" class="left" style="padding-left: 14px;">कुल गुण</td>
                 <td>36</td>
@@ -257,13 +244,8 @@ const KundaliMatchingResultScreen: React.FC = () => {
           <div class="obs-item">• <strong>भकूट मिलान:</strong> 7/7 पूर्ण अंक प्राप्त होने से दांपत्य जीवन में परस्पर सौहार्द, प्रेम और समृद्धि रहेगी।</div>
           <div class="obs-item">• <strong>मांगलिक दोष विचार:</strong> वर निर्दोष है तथा वधू की कुंडली में आंशिक मंगल दोष का परिहार ग्रहों की शुभ दृष्टि से हो रहा है।</div>
           <div class="obs-item">• <strong>अंतिम अनुशंसा:</strong> कुल 28 गुण प्राप्त होने के कारण यह संबंध विवाह हेतु अत्यंत शुभ एवं मंगलकारी है।</div>
-
-          <div class="footer">
-            <p>यह रिपोर्ट विप्र साथी (VipraSathi) ज्योतिषीय प्रणाली द्वारा आपकी प्रामाणिक ब्रांडिंग के साथ उत्पन्न की गई है।</p>
-          </div>
-        </body>
-        </html>
-      `;
+        `,
+      });
 
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });

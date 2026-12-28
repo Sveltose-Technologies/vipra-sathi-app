@@ -19,6 +19,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { buildVipraLetterheadHtml } from '../utils/pdfLetterhead';
 
 const PRIMARY_MAROON = '#8B1D1D';
 const SOFT_ROSE_BG = '#FFF0ED';
@@ -114,26 +115,7 @@ const DakshinaCalculatorScreen = () => {
     return dateString;
   };
 
-  const generateHtml = () => `
-    <html>
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
-        <style>
-          body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; padding: 20px; color: #1F2937; }
-          h1 { text-align: center; color: #8B1D1D; margin-bottom: 5px; }
-          .subtitle { text-align: center; color: #6B7280; margin-top: 0; margin-bottom: 24px; font-size: 13px; }
-          .card { border: 1px solid #EFECE8; border-radius: 10px; padding: 14px; margin-bottom: 16px; }
-          .row { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 14px; }
-          .row.border-bottom { border-bottom: 1px solid #F3EFEA; padding-bottom: 10px; }
-          .section-title { font-weight: bold; color: #8B1D1D; margin-bottom: 10px; font-size: 15px; }
-          .total-row { font-weight: bold; font-size: 18px; color: #8B1D1D; background-color: #FFF0ED; padding: 12px; border-radius: 8px; margin-top: 8px; }
-          .muted { color: #6B7280; font-size: 12px; }
-        </style>
-      </head>
-      <body>
-        <h1>पूजा कैलकुलेटर</h1>
-        <p class="subtitle">सेवा, श्रद्धा और पारदर्शिता</p>
-
+  const generateBodyHtml = () => `
         <div class="card">
           <div class="row border-bottom">
             <span><strong>पूजा का नाम:</strong></span>
@@ -192,18 +174,25 @@ const DakshinaCalculatorScreen = () => {
             <span>₹${totalAmount.toLocaleString('en-IN')}</span>
           </div>
         </div>
-
-        <div style="text-align: center; margin-top: 32px; color: #9CA3AF; font-size: 11px;">
-          Created with Vipra Saarthi
-        </div>
-      </body>
-    </html>
   `;
 
   const handleExportPDF = async () => {
     try {
+      const html = await buildVipraLetterheadHtml({
+        reportTitle: isHi ? 'पूजा एवं दक्षिणा कैलकुलेटर' : 'Pooja & Dakshina Estimate',
+        bodyContent: generateBodyHtml(),
+        bodyStyles: `
+          .card { border: 1px solid #EFECE8; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+          .row { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 13px; }
+          .row.border-bottom { border-bottom: 1px solid #F3EFEA; padding-bottom: 10px; }
+          .section-title { font-weight: bold; color: #8B1D1D; margin-bottom: 8px; font-size: 14px; }
+          .total-row { font-weight: bold; font-size: 16px; color: #8B1D1D; background-color: #FFF0ED; padding: 10px 12px; border-radius: 8px; margin-top: 6px; }
+          .muted { color: #6B7280; font-size: 11px; }
+        `,
+        isHi,
+      });
       const { uri } = await Print.printToFileAsync({
-        html: generateHtml(),
+        html,
         base64: false,
       });
       await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });

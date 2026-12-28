@@ -21,7 +21,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import Svg, { Rect, Text as SvgText, Circle, Line, Image as SvgImage } from 'react-native-svg';
+import Svg, { Rect, Text as SvgText, Circle, Line, Image as SvgImage, Path } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
 import { TYPOGRAPHY } from '../theme/typography';
 import { Feather as Icon, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -33,6 +33,7 @@ import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { AppNotify } from '../utils/appNotify';
 import { buildProfileLink, buildWhatsAppLink } from '../components/WhatsAppQrCard';
+import { safeShareFile } from '../utils/pdfLetterhead';
 import { useAuth } from '../context/AuthContext';
 import { authApi } from '../api/auth';
 
@@ -158,11 +159,12 @@ const ProfileScreen = () => {
 
   // View vs Edit mode
   const [isEditing, setIsEditing] = useState(false);
-  const [qrTab, setQrTab] = useState<'profile' | 'whatsapp'>('profile');
   const [exportingType, setExportingType] = useState<'image' | 'pdf' | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
-  const [exportQrDataUri, setExportQrDataUri] = useState<string>('');
-  const qrRef = useRef<any>(null);
+  const [exportWaQrUri, setExportWaQrUri] = useState<string>('');
+  const [exportProfileQrUri, setExportProfileQrUri] = useState<string>('');
+  const whatsappQrRef = useRef<any>(null);
+  const profileQrRef = useRef<any>(null);
   const exportCardSvgRef = useRef<any>(null);
 
   // Profile Form state (populated from API /auth/get-by-id/:id — no dummy data)
@@ -391,20 +393,52 @@ const ProfileScreen = () => {
   const websiteLink =
     profile.websiteUrl?.trim() ||
     buildProfileLink(profile.profileUsername || '', profile.fullName);
-  const whatsappLink = buildWhatsAppLink(
-    profile.loginMobile || '',
-    `Namaste ${headerDisplayName}, I connected via Vipra Saarthi.`,
-  );
-  const activeQrValue =
-    qrTab === 'whatsapp' && whatsappLink ? whatsappLink : websiteLink;
+  const whatsappLink =
+    buildWhatsAppLink(
+      profile.loginMobile || '',
+      `Namaste ${headerDisplayName}, I connected via Vipra Saarthi.`,
+    ) || websiteLink;
   const fullLocationText = [profile.address, profile.city, profile.state].filter(Boolean).join(', ');
+  const cityStateText = [profile.city, profile.state].filter(Boolean).join(', ') || profile.address || '-';
+
+  const computedAgeText = (() => {
+    if (!profile.dob?.trim()) return profile.gotra || '-';
+    const yearMatch = profile.dob.match(/\b(19\d{2}|20\d{2})\b/);
+    if (!yearMatch) return profile.dob.trim();
+    const age = new Date().getFullYear() - parseInt(yearMatch[1], 10);
+    if (age > 0 && age < 120) return isHi ? `${age} वर्ष` : `${age} Years`;
+    return profile.dob.trim();
+  })();
+
+  const SPECIALITY_ITEMS = [
+    { icon: 'fire', label: isHi ? 'पूजा एवं हवन' : 'Puja & Havan' },
+    { icon: 'ring', label: isHi ? 'विवाह संस्कार' : 'Vivah Samskara' },
+    { icon: 'home-outline', label: isHi ? 'गृह प्रवेश' : 'Griha Pravesh' },
+    { icon: 'compass-outline', label: isHi ? 'वास्तु पूजा' : 'Vastu Puja' },
+    { icon: 'book-open-variant', label: isHi ? 'वैदिक अनुष्ठान' : 'Vedic Rituals' },
+    { icon: 'dots-horizontal', label: isHi ? 'एवं अन्य' : 'and More' },
+  ];
+
+  const readDualQrs = (cb: (waBase64: string, profBase64: string) => void) => {
+    const waSource = whatsappQrRef.current || profileQrRef.current;
+    const profSource = profileQrRef.current || whatsappQrRef.current;
+    if (!waSource || !profSource) {
+      setExportingType(null);
+      return;
+    }
+    waSource.toDataURL((waB64: string) => {
+      profSource.toDataURL((profB64: string) => {
+        cb(waB64, profB64);
+      });
+    });
+  };
 
   const handleExportImage = async () => {
-    if (!qrRef.current || exportingType) return;
+    if (exportingType) return;
     setExportingType('image');
-    qrRef.current.toDataURL((qrBase64: string) => {
-      const dataUri = `data:image/png;base64,${qrBase64}`;
-      setExportQrDataUri(dataUri);
+    readDualQrs((waB64, profB64) => {
+      setExportWaQrUri(`data:image/png;base64,${waB64}`);
+      setExportProfileQrUri(`data:image/png;base64,${profB64}`);
       setTimeout(() => {
         if (!exportCardSvgRef.current) {
           setExportingType(null);
@@ -414,14 +448,12 @@ const ProfileScreen = () => {
           try {
             const file = new File(Paths.cache, `vipra-digital-profile-${Date.now()}.png`);
             file.write(cardBase64, { encoding: 'base64' });
-            const canShare = await Sharing.isAvailableAsync();
-            if (canShare) {
-              await Sharing.shareAsync(file.uri, {
-                mimeType: 'image/png',
-                UTI: '.png',
-                dialogTitle: `${headerDisplayName} - Digital Profile`,
-              });
-            } else {
+            const shared = await safeShareFile(file.uri, {
+              mimeType: 'image/png',
+              UTI: '.png',
+              dialogTitle: `${headerDisplayName} - Digital Profile`,
+            });
+            if (!shared) {
               AppNotify.show({
                 type: 'info',
                 text1: isHi ? 'इमेज सहेजी गई' : 'Image Saved',
@@ -429,7 +461,7 @@ const ProfileScreen = () => {
               });
             }
           } catch (e) {
-            console.error('Image export failed:', e);
+            console.warn('Image export failed:', e);
             AppNotify.show({
               type: 'error',
               text1: isHi ? 'त्रुटि' : 'Error',
@@ -439,53 +471,197 @@ const ProfileScreen = () => {
             setExportingType(null);
           }
         });
-      }, 120);
+      }, 130);
     });
   };
 
   const handleExportPdf = async () => {
-    if (!qrRef.current || exportingType) return;
+    if (exportingType) return;
     setExportingType('pdf');
-    qrRef.current.toDataURL(async (base64Data: string) => {
+    readDualQrs(async (waB64, profB64) => {
       try {
         const html = `
+          <!DOCTYPE html>
           <html>
-            <body style="font-family: sans-serif; margin: 0; padding: 32px; background: #FDFBF8; color: #1F2937;">
-              <div style="max-width: 520px; margin: 0 auto; border: 1px solid #EAE6DF; border-radius: 16px; overflow: hidden; background: #FFFFFF;">
-                <div style="background: #8B1D1D; color: #FFFFFF; padding: 24px; text-align: center;">
-                  <div style="font-size: 12px; letter-spacing: 1px; opacity: 0.9; margin-bottom: 6px;">${profile.companyName?.trim() || (isHi ? 'विप्र सारथी • डिजिटल प्रोफाइल' : 'Vipra Saarthi • Digital Profile')}</div>
-                  <h1 style="margin: 0; font-size: 22px;">${headerDisplayName}</h1>
-                  <p style="margin: 6px 0 0; font-size: 13px; opacity: 0.9;">${profile.specialization || ''}</p>
+            <head>
+              <meta charset="utf-8" />
+              <style>
+                @page { margin: 0; size: A4; }
+                * { box-sizing: border-box; }
+                body {
+                  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                  margin: 0;
+                  padding: 28px;
+                  background: #FDF6EE;
+                  color: #1F2937;
+                }
+                .card {
+                  max-width: 560px;
+                  margin: 0 auto;
+                  background: linear-gradient(180deg, #FDF6EE 0%, #FAF0E4 100%);
+                  border: 1.5px solid #E8D6C3;
+                  border-radius: 20px;
+                  overflow: hidden;
+                  text-align: center;
+                }
+                .top-section { padding: 26px 24px 12px 24px; }
+                .avatar-ring {
+                  width: 110px;
+                  height: 110px;
+                  border-radius: 55px;
+                  border: 3px solid #D4AF37;
+                  background: #8B1D1D;
+                  color: #FFFFFF;
+                  font-size: 38px;
+                  font-weight: 800;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  margin: 0 auto 12px auto;
+                }
+                .name { margin: 0; font-size: 24px; font-weight: 800; color: #7F1D1D; }
+                .spec { margin: 4px 0 0 0; font-size: 13px; color: #6B4F3B; font-weight: 600; }
+                .company { margin: 3px 0 0 0; font-size: 12px; color: #8B1D1D; font-weight: 700; }
+                .info-pill-bar {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-around;
+                  background: #FFFBF6;
+                  border: 1px solid #E6D4C1;
+                  border-radius: 14px;
+                  padding: 10px 12px;
+                  margin: 14px 20px;
+                  text-align: left;
+                }
+                .info-col { flex: 1; padding: 0 8px; }
+                .info-col + .info-col { border-left: 1px solid #E6D4C1; }
+                .info-lbl { font-size: 10px; color: #8C7058; display: block; }
+                .info-val { font-size: 12px; font-weight: 700; color: #2D1E14; }
+                .details-box {
+                  background: #FFFBF6;
+                  border: 1px solid #E6D4C1;
+                  border-radius: 12px;
+                  margin: 0 20px 14px 20px;
+                  padding: 6px 14px;
+                  text-align: left;
+                  font-size: 12px;
+                }
+                .detail-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #F3E8DC; }
+                .detail-row:last-child { border-bottom: none; }
+                .spec-badge {
+                  display: inline-block;
+                  background: #8B1D1D;
+                  color: #FFFFFF;
+                  padding: 5px 20px;
+                  border-radius: 999px;
+                  font-size: 12px;
+                  font-weight: 700;
+                  margin-bottom: 8px;
+                }
+                .spec-grid {
+                  display: flex;
+                  justify-content: space-around;
+                  background: #FFFBF6;
+                  border: 1px solid #E6D4C1;
+                  border-radius: 14px;
+                  margin: 0 20px 16px 20px;
+                  padding: 10px 8px;
+                  font-size: 10.5px;
+                  color: #4B382A;
+                  font-weight: 600;
+                }
+                .qr-row {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-around;
+                  margin: 0 20px 16px 20px;
+                  padding: 12px 10px;
+                  background: #FFFFFF;
+                  border: 1px solid #E6D4C1;
+                  border-radius: 14px;
+                }
+                .qr-col { flex: 1; text-align: center; }
+                .qr-divider { width: 1px; height: 140px; background: #E6D4C1; }
+                .qr-pill {
+                  display: inline-block;
+                  margin-top: 8px;
+                  background: #8B1D1D;
+                  color: #FFFFFF;
+                  padding: 5px 14px;
+                  border-radius: 999px;
+                  font-size: 11px;
+                  font-weight: 700;
+                }
+                .footer-brand { font-size: 11px; color: #6B4F3B; margin-bottom: 8px; }
+                .footer-brand strong { color: #8B1D1D; font-style: italic; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <div class="top-section">
+                  <div class="avatar-ring">${profile.avatarText || 'प्र'}</div>
+                  <h1 class="name">${headerDisplayName}</h1>
+                  ${profile.specialization ? `<p class="spec">${profile.specialization}</p>` : ''}
+                  ${profile.companyName ? `<p class="company">${profile.companyName}</p>` : ''}
                 </div>
-                <div style="padding: 22px;">
-                  <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-                    ${profile.companyName ? `<tr><td style="padding: 6px 0; color: #6B7280;">${isHi ? 'संस्थान / कंपनी' : 'Organization'}</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">${profile.companyName}</td></tr>` : ''}
-                    ${profile.gotra ? `<tr><td style="padding: 6px 0; color: #6B7280;">${isHi ? 'गोत्र' : 'Gotra'}</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">${profile.gotra}</td></tr>` : ''}
-                    ${profile.loginMobile ? `<tr><td style="padding: 6px 0; color: #6B7280;">${isHi ? 'संपर्क' : 'Contact'}</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">${profile.loginMobile}</td></tr>` : ''}
-                    ${profile.email ? `<tr><td style="padding: 6px 0; color: #6B7280;">${isHi ? 'ईमेल' : 'Email'}</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">${profile.email}</td></tr>` : ''}
-                    ${fullLocationText ? `<tr><td style="padding: 6px 0; color: #6B7280;">${isHi ? 'स्थान' : 'Location'}</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">${fullLocationText}</td></tr>` : ''}
-                    <tr><td style="padding: 6px 0; color: #6B7280;">${isHi ? 'वेबसाइट' : 'Website'}</td><td style="padding: 6px 0; font-weight: 600; text-align: right; color: #8B1D1D;">${websiteLink}</td></tr>
-                  </table>
-                  <div style="text-align: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid #F3EFEA;">
-                    <img src="data:image/png;base64,${base64Data}" style="width: 170px; height: 170px;" />
-                    <div style="font-size: 11px; color: #6B7280; margin-top: 6px;">${isHi ? 'स्कैन करें' : 'Scan'} • ${activeQrValue.split('?')[0]}</div>
+
+                <div class="info-pill-bar">
+                  <div class="info-col">
+                    <span class="info-lbl">${profile.dob ? (isHi ? 'आयु' : 'Age') : (isHi ? 'गोत्र' : 'Gotra')}</span>
+                    <span class="info-val">${computedAgeText}</span>
+                  </div>
+                  <div class="info-col">
+                    <span class="info-lbl">${isHi ? 'स्थान' : 'Location'}</span>
+                    <span class="info-val">${cityStateText}</span>
+                  </div>
+                  <div class="info-col">
+                    <span class="info-lbl">${profile.companyName ? (isHi ? 'संस्थान' : 'Sansthan') : (isHi ? 'संपर्क' : 'Contact')}</span>
+                    <span class="info-val">${profile.companyName || profile.loginMobile || '-'}</span>
                   </div>
                 </div>
+
+                <div class="details-box">
+                  ${profile.gotra ? `<div class="detail-row"><span style="color:#8C7058;">${isHi ? 'गोत्र' : 'Gotra'}</span><strong>${profile.gotra}</strong></div>` : ''}
+                  ${profile.loginMobile ? `<div class="detail-row"><span style="color:#8C7058;">${isHi ? 'संपर्क / WhatsApp' : 'Contact / WhatsApp'}</span><strong>${profile.loginMobile}</strong></div>` : ''}
+                  ${profile.email ? `<div class="detail-row"><span style="color:#8C7058;">${isHi ? 'ईमेल' : 'Email'}</span><strong>${profile.email}</strong></div>` : ''}
+                  ${fullLocationText ? `<div class="detail-row"><span style="color:#8C7058;">${isHi ? 'पता' : 'Address'}</span><strong>${fullLocationText}</strong></div>` : ''}
+                  <div class="detail-row"><span style="color:#8C7058;">${isHi ? 'वेबसाइट' : 'Website'}</span><strong style="color:#8B1D1D;">${websiteLink}</strong></div>
+                </div>
+
+                <div><span class="spec-badge">${isHi ? 'विशेषज्ञता' : 'Speciality'}</span></div>
+                <div class="spec-grid">
+                  ${SPECIALITY_ITEMS.map((s) => `<div>${s.label}</div>`).join('')}
+                </div>
+
+                <div class="qr-row">
+                  <div class="qr-col">
+                    <img src="data:image/png;base64,${waB64}" style="width: 118px; height: 118px;" />
+                    <div><span class="qr-pill">${isHi ? 'WhatsApp पर चैट करें' : 'Chat on WhatsApp'}</span></div>
+                  </div>
+                  <div class="qr-divider"></div>
+                  <div class="qr-col">
+                    <img src="data:image/png;base64,${profB64}" style="width: 118px; height: 118px;" />
+                    <div><span class="qr-pill">${isHi ? 'पूर्ण प्रोफाइल देखें' : 'View Full Profile'}</span></div>
+                  </div>
+                </div>
+
+                <div class="footer-brand">Powered by <strong>Viprasaarthi</strong></div>
+                <svg viewBox="0 0 600 30" style="display:block; width:100%; height:24px;" preserveAspectRatio="none">
+                  <path d="M0,10 Q150,28 300,12 T600,8 L600,30 L0,30 Z" fill="#D4AF37" opacity="0.65" />
+                  <path d="M0,15 Q160,30 320,16 T600,12 L600,30 L0,30 Z" fill="#8B1D1D" />
+                </svg>
               </div>
             </body>
           </html>
         `;
         const { uri } = await Print.printToFileAsync({ html });
-        const canShare = await Sharing.isAvailableAsync();
-        if (canShare) {
-          await Sharing.shareAsync(uri, {
-            mimeType: 'application/pdf',
-            UTI: '.pdf',
-            dialogTitle: `${headerDisplayName} - Digital Profile PDF`,
-          });
-        }
+        await safeShareFile(uri, {
+          mimeType: 'application/pdf',
+          UTI: '.pdf',
+          dialogTitle: `${headerDisplayName} - Digital Profile PDF`,
+        });
       } catch (e) {
-        console.error('PDF export failed:', e);
+        console.warn('PDF export failed:', e);
         AppNotify.show({
           type: 'error',
           text1: isHi ? 'त्रुटि' : 'Error',
@@ -669,81 +845,138 @@ const ProfileScreen = () => {
                 <ActivityIndicator size="large" color={maroonColor} />
               </View>
             ) : !isEditing ? (
-              /* ========= DIGITAL PROFILE VIEW ONLY ========= */
+              /* ========= DIGITAL PROFILE VIEW ONLY (Matches Reference UI) ========= */
               <View
                 style={[
                   styles.digitalCard,
                   {
-                    backgroundColor: isDark ? colors.surface : '#FFFFFF',
-                    borderColor: isDark ? '#333333' : '#EAE6DF',
+                    backgroundColor: isDark ? colors.surface : '#FDF6EE',
+                    borderColor: isDark ? '#333333' : '#E8D6C3',
                   },
                 ]}
               >
-                {/* Maroon Brand Header with Logo + Avatar */}
-                <View style={styles.digitalBanner}>
+                {/* Top Cream Profile Header with Gold-Ringed Avatar */}
+                <View style={styles.refTopSection}>
                   {profile.companyLogoUri ? (
                     <Image
                       source={{ uri: profile.companyLogoUri }}
-                      style={styles.digitalCustomLogo}
+                      style={styles.refTopLogo}
                       resizeMode="contain"
                     />
-                  ) : (
-                    <Image
-                      source={require('../../assets/logo.png')}
-                      style={styles.digitalBrandLogo}
-                      resizeMode="contain"
-                    />
-                  )}
-                  <View style={styles.digitalAvatarCircle}>
+                  ) : null}
+
+                  <View style={styles.refAvatarRing}>
                     {profile.avatarUri ? (
                       <Image
                         source={{ uri: profile.avatarUri }}
                         style={styles.avatarImg}
                       />
                     ) : (
-                      <Text style={styles.digitalAvatarText}>
+                      <Text style={styles.refAvatarText}>
                         {profile.avatarText || 'प्र'}
                       </Text>
                     )}
                   </View>
-                  <Text style={styles.digitalNameText}>{headerDisplayName}</Text>
-                  {!!profile.companyName && (
-                    <Text style={styles.digitalCompanyText}>
-                      {profile.companyName}
-                    </Text>
-                  )}
+
+                  <Text style={[styles.refNameText, { color: isDark ? '#FCA5A5' : '#7F1D1D' }]}>
+                    {headerDisplayName}
+                  </Text>
                   {!!profile.specialization && (
-                    <Text style={styles.digitalSpecText}>
+                    <Text style={[styles.refSpecText, { color: isDark ? '#D1D5DB' : '#6B4F3B' }]}>
                       {profile.specialization}
                     </Text>
                   )}
+                  {!!profile.companyName && (
+                    <Text style={[styles.refCompanyText, { color: maroonColor }]}>
+                      {profile.companyName}
+                    </Text>
+                  )}
+
+                  {/* Lotus Divider */}
+                  <View style={styles.refLotusRow}>
+                    <View style={[styles.refLotusLine, { backgroundColor: isDark ? '#444' : '#DFC7AC' }]} />
+                    <MaterialCommunityIcons name="flower-tulip-outline" size={16} color="#9A5B25" />
+                    <View style={[styles.refLotusLine, { backgroundColor: isDark ? '#444' : '#DFC7AC' }]} />
+                  </View>
+
+                  {/* 3-Column Info Pill Bar */}
+                  <View
+                    style={[
+                      styles.refInfoPillBar,
+                      {
+                        backgroundColor: isDark ? '#252525' : '#FFFBF6',
+                        borderColor: isDark ? '#383838' : '#E6D4C1',
+                      },
+                    ]}
+                  >
+                    <View style={styles.refInfoCol}>
+                      <Icon name="user" size={13} color="#9A5B25" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.refInfoLbl, { color: isDark ? '#9CA3AF' : '#8C7058' }]}>
+                          {profile.dob ? (isHi ? 'आयु' : 'Age') : (isHi ? 'गोत्र' : 'Gotra')}
+                        </Text>
+                        <Text style={[styles.refInfoVal, { color: isDark ? '#F3F4F6' : '#2D1E14' }]} numberOfLines={1}>
+                          {computedAgeText}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={[styles.refInfoDivider, { backgroundColor: isDark ? '#383838' : '#E6D4C1' }]} />
+
+                    <View style={styles.refInfoCol}>
+                      <Icon name="map-pin" size={13} color="#9A5B25" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.refInfoLbl, { color: isDark ? '#9CA3AF' : '#8C7058' }]}>
+                          {isHi ? 'स्थान' : 'Location'}
+                        </Text>
+                        <Text style={[styles.refInfoVal, { color: isDark ? '#F3F4F6' : '#2D1E14' }]} numberOfLines={2}>
+                          {cityStateText}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={[styles.refInfoDivider, { backgroundColor: isDark ? '#383838' : '#E6D4C1' }]} />
+
+                    <View style={styles.refInfoCol}>
+                      <Icon name="briefcase" size={13} color="#9A5B25" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.refInfoLbl, { color: isDark ? '#9CA3AF' : '#8C7058' }]}>
+                          {profile.companyName ? (isHi ? 'संस्थान' : 'Sansthan') : (isHi ? 'संपर्क' : 'Contact')}
+                        </Text>
+                        <Text style={[styles.refInfoVal, { color: isDark ? '#F3F4F6' : '#2D1E14' }]} numberOfLines={1}>
+                          {profile.companyName || profile.loginMobile || '-'}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
                 </View>
 
-                {/* Professional Details */}
+                {/* All Preserved Profile Details + Speciality + Dual QRs */}
                 <View style={styles.digitalBody}>
-                  <View style={styles.digitalDetailsList}>
+                  <View
+                    style={[
+                      styles.digitalDetailsList,
+                      {
+                        backgroundColor: isDark ? '#252525' : '#FFFBF6',
+                        borderColor: isDark ? '#333333' : '#E6D4C1',
+                        borderWidth: 1,
+                        borderRadius: 12,
+                        paddingHorizontal: 12,
+                      },
+                    ]}
+                  >
                     {!!profile.gotra && (
                       <View
                         style={[
                           styles.digitalDetailRow,
-                          { borderBottomColor: isDark ? '#2A2A2A' : '#F3EFEA' },
+                          { borderBottomColor: isDark ? '#2A2A2A' : '#F3E8DC' },
                         ]}
                       >
                         <Icon name="award" size={14} color={maroonColor} />
-                        <Text
-                          style={[
-                            styles.digitalDetailLabel,
-                            { color: isDark ? '#9CA3AF' : '#6B7280' },
-                          ]}
-                        >
+                        <Text style={[styles.digitalDetailLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
                           {isHi ? 'गोत्र' : 'Gotra'}
                         </Text>
-                        <Text
-                          style={[
-                            styles.digitalDetailValue,
-                            { color: isDark ? '#F3F4F6' : '#1F2937' },
-                          ]}
-                        >
+                        <Text style={[styles.digitalDetailValue, { color: isDark ? '#F3F4F6' : '#1F2937' }]}>
                           {profile.gotra}
                         </Text>
                       </View>
@@ -752,25 +985,15 @@ const ProfileScreen = () => {
                     <View
                       style={[
                         styles.digitalDetailRow,
-                        { borderBottomColor: isDark ? '#2A2A2A' : '#F3EFEA' },
+                        { borderBottomColor: isDark ? '#2A2A2A' : '#F3E8DC' },
                       ]}
                     >
                       <Icon name="phone" size={14} color={maroonColor} />
-                      <Text
-                        style={[
-                          styles.digitalDetailLabel,
-                          { color: isDark ? '#9CA3AF' : '#6B7280' },
-                        ]}
-                      >
+                      <Text style={[styles.digitalDetailLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
                         {isHi ? 'संपर्क / WhatsApp' : 'Contact / WhatsApp'}
                       </Text>
-                      <Text
-                        style={[
-                          styles.digitalDetailValue,
-                          { color: isDark ? '#F3F4F6' : '#1F2937' },
-                        ]}
-                      >
-                        {profile.loginMobile}
+                      <Text style={[styles.digitalDetailValue, { color: isDark ? '#F3F4F6' : '#1F2937' }]}>
+                        {profile.loginMobile || '-'}
                       </Text>
                     </View>
 
@@ -778,25 +1001,14 @@ const ProfileScreen = () => {
                       <View
                         style={[
                           styles.digitalDetailRow,
-                          { borderBottomColor: isDark ? '#2A2A2A' : '#F3EFEA' },
+                          { borderBottomColor: isDark ? '#2A2A2A' : '#F3E8DC' },
                         ]}
                       >
                         <Icon name="mail" size={14} color={maroonColor} />
-                        <Text
-                          style={[
-                            styles.digitalDetailLabel,
-                            { color: isDark ? '#9CA3AF' : '#6B7280' },
-                          ]}
-                        >
+                        <Text style={[styles.digitalDetailLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
                           {isHi ? 'ईमेल' : 'Email'}
                         </Text>
-                        <Text
-                          style={[
-                            styles.digitalDetailValue,
-                            { color: isDark ? '#F3F4F6' : '#1F2937' },
-                          ]}
-                          numberOfLines={1}
-                        >
+                        <Text style={[styles.digitalDetailValue, { color: isDark ? '#F3F4F6' : '#1F2937' }]} numberOfLines={1}>
                           {profile.email}
                         </Text>
                       </View>
@@ -805,51 +1017,29 @@ const ProfileScreen = () => {
                     <View
                       style={[
                         styles.digitalDetailRow,
-                        { borderBottomColor: isDark ? '#2A2A2A' : '#F3EFEA' },
+                        { borderBottomColor: isDark ? '#2A2A2A' : '#F3E8DC' },
                       ]}
                     >
                       <Icon name="map-pin" size={14} color={maroonColor} />
-                      <Text
-                        style={[
-                          styles.digitalDetailLabel,
-                          { color: isDark ? '#9CA3AF' : '#6B7280' },
-                        ]}
-                      >
+                      <Text style={[styles.digitalDetailLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
                         {isHi ? 'स्थान' : 'Location'}
                       </Text>
-                      <Text
-                        style={[
-                          styles.digitalDetailValue,
-                          { color: isDark ? '#F3F4F6' : '#1F2937' },
-                        ]}
-                        numberOfLines={2}
-                      >
-                        {fullLocationText}
+                      <Text style={[styles.digitalDetailValue, { color: isDark ? '#F3F4F6' : '#1F2937' }]} numberOfLines={2}>
+                        {fullLocationText || '-'}
                       </Text>
                     </View>
 
                     <TouchableOpacity
-                      style={[
-                        styles.digitalDetailRow,
-                        { borderBottomColor: 'transparent' },
-                      ]}
+                      style={[styles.digitalDetailRow, { borderBottomColor: 'transparent' }]}
                       onPress={() => Linking.openURL(websiteLink).catch(() => { })}
                       activeOpacity={0.75}
                     >
                       <Icon name="globe" size={14} color={maroonColor} />
-                      <Text
-                        style={[
-                          styles.digitalDetailLabel,
-                          { color: isDark ? '#9CA3AF' : '#6B7280' },
-                        ]}
-                      >
+                      <Text style={[styles.digitalDetailLabel, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>
                         {isHi ? 'वेबसाइट लिंक' : 'Website Link'}
                       </Text>
                       <Text
-                        style={[
-                          styles.digitalDetailValue,
-                          { color: maroonColor, textDecorationLine: 'underline' },
-                        ]}
+                        style={[styles.digitalDetailValue, { color: maroonColor, textDecorationLine: 'underline' }]}
                         numberOfLines={1}
                       >
                         {websiteLink}
@@ -857,115 +1047,104 @@ const ProfileScreen = () => {
                     </TouchableOpacity>
                   </View>
 
-                  {/* QR Code Section */}
-                  <View
-                    style={[
-                      styles.digitalQrSection,
-                      {
-                        backgroundColor: isDark ? '#252525' : '#FAF7F3',
-                        borderColor: isDark ? '#333333' : '#EFECE8',
-                      },
-                    ]}
-                  >
+                  {/* Speciality Pill & Icons */}
+                  <View style={styles.refSpecialityWrap}>
+                    <View style={styles.refSpecialityBadge}>
+                      <Text style={styles.refSpecialityBadgeText}>
+                        {isHi ? 'विशेषज्ञता' : 'Speciality'}
+                      </Text>
+                    </View>
                     <View
                       style={[
-                        styles.qrSwitchRow,
+                        styles.refSpecialityBox,
                         {
-                          borderBottomColor: isDark ? '#333333' : '#EAE6DF',
+                          backgroundColor: isDark ? '#252525' : '#FFFBF6',
+                          borderColor: isDark ? '#383838' : '#E6D4C1',
                         },
                       ]}
                     >
-                      <TouchableOpacity
-                        style={[
-                          styles.qrSwitchBtn,
-                          qrTab === 'profile' && {
-                            borderBottomColor: '#8B1D1D',
-                            backgroundColor: isDark ? '#2B1B1B' : '#FFF0ED',
-                          },
-                        ]}
-                        onPress={() => setQrTab('profile')}
-                        activeOpacity={0.75}
-                      >
-                        <Icon
-                          name="globe"
-                          size={13}
-                          color={qrTab === 'profile' ? maroonColor : isDark ? '#9CA3AF' : '#6B7280'}
-                          style={{ marginRight: 5 }}
+                      {SPECIALITY_ITEMS.map((item) => (
+                        <View key={item.label} style={styles.refSpecialityItem}>
+                          <MaterialCommunityIcons name={item.icon as any} size={17} color="#8B1D1D" />
+                          <Text
+                            style={[styles.refSpecialityItemText, { color: isDark ? '#D1D5DB' : '#4B382A' }]}
+                            numberOfLines={2}
+                          >
+                            {item.label}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+
+                  {/* Dual QR Code Section (WhatsApp QR + Profile QR) */}
+                  <View
+                    style={[
+                      styles.refDualQrCard,
+                      {
+                        backgroundColor: isDark ? '#252525' : '#FFFFFF',
+                        borderColor: isDark ? '#333333' : '#E6D4C1',
+                      },
+                    ]}
+                  >
+                    <View style={styles.refQrCol}>
+                      <View style={styles.refQrBox}>
+                        <QRCode
+                          value={whatsappLink}
+                          size={112}
+                          backgroundColor="#FFFFFF"
+                          color="#111111"
+                          quietZone={8}
+                          getRef={(c) => {
+                            whatsappQrRef.current = c;
+                          }}
                         />
-                        <Text
-                          style={[
-                            styles.qrSwitchText,
-                            qrTab === 'profile' && styles.kundaliTabTextActive,
-                            {
-                              color:
-                                qrTab === 'profile'
-                                  ? maroonColor
-                                  : isDark
-                                    ? '#9CA3AF'
-                                    : '#6B7280',
-                            },
-                          ]}
-                        >
-                          {isHi ? 'प्रोफ़ाइल QR' : 'Profile QR'}
-                        </Text>
-                      </TouchableOpacity>
+                      </View>
                       <TouchableOpacity
-                        style={[
-                          styles.qrSwitchBtn,
-                          qrTab === 'whatsapp' && {
-                            borderBottomColor: '#8B1D1D',
-                            backgroundColor: isDark ? '#2B1B1B' : '#FFF0ED',
-                          },
-                        ]}
-                        onPress={() => setQrTab('whatsapp')}
-                        activeOpacity={0.75}
+                        style={styles.refQrPillBtn}
+                        onPress={() => Linking.openURL(whatsappLink).catch(() => { })}
+                        activeOpacity={0.8}
                       >
-                        <MaterialCommunityIcons
-                          name="whatsapp"
-                          size={14}
-                          color={qrTab === 'whatsapp' ? maroonColor : isDark ? '#9CA3AF' : '#6B7280'}
-                          style={{ marginRight: 5 }}
-                        />
-                        <Text
-                          style={[
-                            styles.qrSwitchText,
-                            qrTab === 'whatsapp' && styles.kundaliTabTextActive,
-                            {
-                              color:
-                                qrTab === 'whatsapp'
-                                  ? maroonColor
-                                  : isDark
-                                    ? '#9CA3AF'
-                                    : '#6B7280',
-                            },
-                          ]}
-                        >
-                          WhatsApp QR
+                        <MaterialCommunityIcons name="whatsapp" size={12} color="#FFFFFF" />
+                        <Text style={styles.refQrPillText} numberOfLines={1}>
+                          {isHi ? 'WhatsApp चैट' : 'Chat on WhatsApp'}
                         </Text>
                       </TouchableOpacity>
                     </View>
 
-                    <View style={styles.digitalQrFrame}>
-                      <QRCode
-                        value={activeQrValue}
-                        size={170}
-                        backgroundColor="#FFFFFF"
-                        color="#111111"
-                        quietZone={12}
-                        getRef={(c) => {
-                          qrRef.current = c;
-                        }}
-                      />
-                    </View>
+                    <View style={[styles.refQrVerticalDiv, { backgroundColor: isDark ? '#3A3A3A' : '#E6D4C1' }]} />
 
-                    <Text
-                      style={[
-                        styles.digitalQrCaption,
-                        { color: isDark ? '#9CA3AF' : '#6B7280' },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {activeQrValue.split('?')[0]}
+                    <View style={styles.refQrCol}>
+                      <View style={styles.refQrBox}>
+                        <QRCode
+                          value={websiteLink}
+                          size={112}
+                          backgroundColor="#FFFFFF"
+                          color="#111111"
+                          quietZone={8}
+                          getRef={(c) => {
+                            profileQrRef.current = c;
+                          }}
+                        />
+                      </View>
+                      <TouchableOpacity
+                        style={styles.refQrPillBtn}
+                        onPress={() => Linking.openURL(websiteLink).catch(() => { })}
+                        activeOpacity={0.8}
+                      >
+                        <Icon name="user" size={11} color="#FFFFFF" />
+                        <Text style={styles.refQrPillText} numberOfLines={1}>
+                          {isHi ? 'पूर्ण प्रोफाइल' : 'View Full Profile'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  {/* Powered by Footer */}
+                  <View style={styles.refPoweredWrap}>
+                    <MaterialCommunityIcons name="flower-tulip-outline" size={14} color="#9A5B25" />
+                    <Text style={[styles.refPoweredText, { color: isDark ? '#D1D5DB' : '#6B4F3B' }]}>
+                      Powered by <Text style={{ color: maroonColor, fontWeight: '700', fontStyle: 'italic' }}>Viprasaarthi</Text>
                     </Text>
                   </View>
 
@@ -1982,125 +2161,100 @@ const ProfileScreen = () => {
         </View>
       </Modal>
 
-      {/* Off-screen Full Digital Profile Card SVG for full-card PNG Image Export */}
+      {/* Off-screen Full Digital Profile Card SVG for full-card PNG Image Export (Profile Reference UI) */}
       <View
         pointerEvents="none"
         style={{ position: 'absolute', left: -9999, top: -9999, opacity: 0 }}
       >
-        <Svg ref={exportCardSvgRef} width={720} height={960} viewBox="0 0 720 960">
-          <Rect x={0} y={0} width={720} height={960} fill="#FFFFFF" rx={24} />
-          <Rect x={0} y={0} width={720} height={240} fill="#8B1D1D" />
-          <SvgText
-            x={360}
-            y={46}
-            fill="#FDE8E8"
-            fontSize={18}
-            fontWeight="bold"
-            textAnchor="middle"
-          >
-            {profile.companyName?.trim() || (isHi ? 'विप्र सारथी • डिजिटल प्रोफाइल' : 'VIPRA SAARTHI • DIGITAL PROFILE')}
-          </SvgText>
-          <Circle cx={360} cy={118} r={44} fill="#FFFFFF" />
-          <SvgText
-            x={360}
-            y={128}
-            fill="#8B1D1D"
-            fontSize={30}
-            fontWeight="bold"
-            textAnchor="middle"
-          >
+        <Svg ref={exportCardSvgRef} width={720} height={1080} viewBox="0 0 720 1080">
+          <Rect x={0} y={0} width={720} height={1080} fill="#FDF6EE" rx={24} />
+          {/* Avatar Ring */}
+          <Circle cx={360} cy={110} r={68} fill="#8B1D1D" stroke="#D4AF37" strokeWidth={5} />
+          <SvgText x={360} y={124} fill="#FFFFFF" fontSize={42} fontWeight="bold" textAnchor="middle">
             {profile.avatarText || 'प्र'}
           </SvgText>
-          <SvgText
-            x={360}
-            y={192}
-            fill="#FFFFFF"
-            fontSize={28}
-            fontWeight="bold"
-            textAnchor="middle"
-          >
+
+          {/* Name & Specialization */}
+          <SvgText x={360} y={216} fill="#7F1D1D" fontSize={32} fontWeight="bold" textAnchor="middle">
             {headerDisplayName}
           </SvgText>
-          <SvgText
-            x={360}
-            y={222}
-            fill="#FDE8E8"
-            fontSize={17}
-            textAnchor="middle"
-          >
+          <SvgText x={360} y={248} fill="#6B4F3B" fontSize={18} textAnchor="middle">
             {profile.specialization || ''}
           </SvgText>
 
-          {/* Detail Rows */}
-          <SvgText x={44} y={295} fill="#6B7280" fontSize={18}>
-            {isHi ? 'गोत्र' : 'Gotra'}
+          {/* 3-Column Info Pill */}
+          <Rect x={40} y={276} width={640} height={74} rx={16} fill="#FFFBF6" stroke="#E6D4C1" strokeWidth={1.5} />
+          <SvgText x={145} y={304} fill="#8C7058" fontSize={13} textAnchor="middle">
+            {profile.dob ? (isHi ? 'आयु' : 'Age') : (isHi ? 'गोत्र' : 'Gotra')}
           </SvgText>
-          <SvgText x={676} y={295} fill="#1F2937" fontSize={18} fontWeight="bold" textAnchor="end">
-            {profile.gotra || '-'}
+          <SvgText x={145} y={330} fill="#2D1E14" fontSize={16} fontWeight="bold" textAnchor="middle">
+            {computedAgeText}
           </SvgText>
-          <Line x1={44} y1={315} x2={676} y2={315} stroke="#F3EFEA" strokeWidth={1.5} />
-
-          <SvgText x={44} y={355} fill="#6B7280" fontSize={18}>
-            {isHi ? 'संपर्क / WhatsApp' : 'Contact / WhatsApp'}
-          </SvgText>
-          <SvgText x={676} y={355} fill="#1F2937" fontSize={18} fontWeight="bold" textAnchor="end">
-            {profile.loginMobile || '-'}
-          </SvgText>
-          <Line x1={44} y1={375} x2={676} y2={375} stroke="#F3EFEA" strokeWidth={1.5} />
-
-          <SvgText x={44} y={415} fill="#6B7280" fontSize={18}>
-            {isHi ? 'ईमेल' : 'Email'}
-          </SvgText>
-          <SvgText x={676} y={415} fill="#1F2937" fontSize={18} fontWeight="bold" textAnchor="end">
-            {profile.email || '-'}
-          </SvgText>
-          <Line x1={44} y1={435} x2={676} y2={435} stroke="#F3EFEA" strokeWidth={1.5} />
-
-          <SvgText x={44} y={475} fill="#6B7280" fontSize={18}>
+          <Line x1={250} y1={290} x2={250} y2={336} stroke="#E6D4C1" strokeWidth={1.5} />
+          <SvgText x={360} y={304} fill="#8C7058" fontSize={13} textAnchor="middle">
             {isHi ? 'स्थान' : 'Location'}
           </SvgText>
-          <SvgText x={676} y={475} fill="#1F2937" fontSize={18} fontWeight="bold" textAnchor="end">
-            {fullLocationText || '-'}
+          <SvgText x={360} y={330} fill="#2D1E14" fontSize={15} fontWeight="bold" textAnchor="middle">
+            {cityStateText}
           </SvgText>
-          <Line x1={44} y1={495} x2={676} y2={495} stroke="#F3EFEA" strokeWidth={1.5} />
+          <Line x1={470} y1={290} x2={470} y2={336} stroke="#E6D4C1" strokeWidth={1.5} />
+          <SvgText x={575} y={304} fill="#8C7058" fontSize={13} textAnchor="middle">
+            {profile.companyName ? (isHi ? 'संस्थान' : 'Sansthan') : (isHi ? 'संपर्क' : 'Contact')}
+          </SvgText>
+          <SvgText x={575} y={330} fill="#2D1E14" fontSize={15} fontWeight="bold" textAnchor="middle">
+            {profile.companyName || profile.loginMobile || '-'}
+          </SvgText>
 
-          <SvgText x={44} y={535} fill="#6B7280" fontSize={18}>
-            {isHi ? 'वेबसाइट' : 'Website'}
+          {/* Contact / Email / Website Details Box */}
+          <Rect x={40} y={368} width={640} height={190} rx={14} fill="#FFFBF6" stroke="#E6D4C1" strokeWidth={1.5} />
+          <SvgText x={64} y={404} fill="#8C7058" fontSize={15}>{isHi ? 'गोत्र' : 'Gotra'}</SvgText>
+          <SvgText x={656} y={404} fill="#1F2937" fontSize={15} fontWeight="bold" textAnchor="end">{profile.gotra || '-'}</SvgText>
+          <Line x1={64} y1={418} x2={656} y2={418} stroke="#F3E8DC" strokeWidth={1} />
+          <SvgText x={64} y={446} fill="#8C7058" fontSize={15}>{isHi ? 'संपर्क / WhatsApp' : 'Contact / WhatsApp'}</SvgText>
+          <SvgText x={656} y={446} fill="#1F2937" fontSize={15} fontWeight="bold" textAnchor="end">{profile.loginMobile || '-'}</SvgText>
+          <Line x1={64} y1={460} x2={656} y2={460} stroke="#F3E8DC" strokeWidth={1} />
+          <SvgText x={64} y={488} fill="#8C7058" fontSize={15}>{isHi ? 'ईमेल' : 'Email'}</SvgText>
+          <SvgText x={656} y={488} fill="#1F2937" fontSize={15} fontWeight="bold" textAnchor="end">{profile.email || '-'}</SvgText>
+          <Line x1={64} y1={502} x2={656} y2={502} stroke="#F3E8DC" strokeWidth={1} />
+          <SvgText x={64} y={530} fill="#8C7058" fontSize={15}>{isHi ? 'वेबसाइट' : 'Website'}</SvgText>
+          <SvgText x={656} y={530} fill="#8B1D1D" fontSize={14} fontWeight="bold" textAnchor="end">{websiteLink}</SvgText>
+
+          {/* Speciality Pill & Strip */}
+          <Rect x={265} y={576} width={190} height={32} rx={16} fill="#8B1D1D" />
+          <SvgText x={360} y={597} fill="#FFFFFF" fontSize={15} fontWeight="bold" textAnchor="middle">
+            {isHi ? 'विशेषज्ञता' : 'Speciality'}
           </SvgText>
-          <SvgText x={676} y={535} fill="#8B1D1D" fontSize={16} fontWeight="bold" textAnchor="end">
-            {websiteLink}
+          <Rect x={40} y={620} width={640} height={58} rx={14} fill="#FFFBF6" stroke="#E6D4C1" strokeWidth={1.5} />
+          <SvgText x={360} y={654} fill="#4B382A" fontSize={13} fontWeight="bold" textAnchor="middle">
+            {SPECIALITY_ITEMS.map((s) => s.label).join('   •   ')}
           </SvgText>
 
-          {/* QR Box */}
-          <Rect x={44} y={575} width={632} height={345} rx={16} fill="#FAF7F3" stroke="#EFECE8" strokeWidth={1.5} />
-          {exportQrDataUri ? (
-            <SvgImage
-              x={245}
-              y={605}
-              width={230}
-              height={230}
-              href={{ uri: exportQrDataUri }}
-            />
+          {/* Dual QR Codes */}
+          <Rect x={40} y={698} width={640} height={265} rx={16} fill="#FFFFFF" stroke="#E6D4C1" strokeWidth={1.5} />
+          {exportWaQrUri ? (
+            <SvgImage x={115} y={718} width={170} height={170} href={{ uri: exportWaQrUri }} />
           ) : null}
-          <SvgText
-            x={360}
-            y={872}
-            fill="#8B1D1D"
-            fontSize={16}
-            fontWeight="bold"
-            textAnchor="middle"
-          >
-            {qrTab === 'whatsapp' ? 'WhatsApp QR' : (isHi ? 'प्रोफ़ाइल QR' : 'Profile QR')}
+          <Rect x={100} y={904} width={200} height={34} rx={17} fill="#8B1D1D" />
+          <SvgText x={200} y={926} fill="#FFFFFF" fontSize={14} fontWeight="bold" textAnchor="middle">
+            {isHi ? 'WhatsApp चैट' : 'Chat on WhatsApp'}
           </SvgText>
-          <SvgText
-            x={360}
-            y={900}
-            fill="#6B7280"
-            fontSize={14}
-            textAnchor="middle"
-          >
-            {activeQrValue.split('?')[0]}
+
+          <Line x1={360} y1={720} x2={360} y2={940} stroke="#E6D4C1" strokeWidth={1.5} />
+
+          {exportProfileQrUri ? (
+            <SvgImage x={435} y={718} width={170} height={170} href={{ uri: exportProfileQrUri }} />
+          ) : null}
+          <Rect x={420} y={904} width={200} height={34} rx={17} fill="#8B1D1D" />
+          <SvgText x={520} y={926} fill="#FFFFFF" fontSize={14} fontWeight="bold" textAnchor="middle">
+            {isHi ? 'पूर्ण प्रोफाइल' : 'View Full Profile'}
           </SvgText>
+
+          {/* Footer + Bottom Wave */}
+          <SvgText x={360} y={1002} fill="#6B4F3B" fontSize={15} textAnchor="middle">
+            Powered by Viprasaarthi
+          </SvgText>
+          <Path d="M0,1025 Q180,1065 360,1030 T720,1025 L720,1080 L0,1080 Z" fill="#D4AF37" opacity={0.65} />
+          <Path d="M0,1038 Q200,1072 380,1040 T720,1034 L720,1080 L0,1080 Z" fill="#8B1D1D" />
         </Svg>
       </View>
     </View>
@@ -2631,6 +2785,174 @@ const styles = StyleSheet.create({
   exportBtnText: {
     fontSize: TYPOGRAPHY.button,
     fontWeight: '700',
+  },
+  refTopSection: {
+    alignItems: 'center',
+    paddingTop: 22,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  refTopLogo: {
+    width: 96,
+    height: 30,
+    marginBottom: 8,
+  },
+  refAvatarRing: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: '#8B1D1D',
+    borderWidth: 3,
+    borderColor: '#D4AF37',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    marginBottom: 10,
+  },
+  refAvatarText: {
+    fontSize: 30,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  refNameText: {
+    fontSize: 20,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  refSpecText: {
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  refCompanyText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  refLotusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '70%',
+    gap: 8,
+    marginVertical: 10,
+  },
+  refLotusLine: {
+    flex: 1,
+    height: 1,
+  },
+  refInfoPillBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    width: '100%',
+  },
+  refInfoCol: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 4,
+  },
+  refInfoDivider: {
+    width: 1,
+    height: 28,
+  },
+  refInfoLbl: {
+    fontSize: 9.5,
+    fontWeight: '500',
+  },
+  refInfoVal: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  refSpecialityWrap: {
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  refSpecialityBadge: {
+    backgroundColor: '#8B1D1D',
+    paddingHorizontal: 18,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 8,
+  },
+  refSpecialityBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  refSpecialityBox: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    width: '100%',
+  },
+  refSpecialityItem: {
+    width: '16.6%',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 2,
+  },
+  refSpecialityItemText: {
+    fontSize: 9,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  refDualQrCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    marginBottom: 12,
+  },
+  refQrCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 8,
+  },
+  refQrBox: {
+    backgroundColor: '#FFFFFF',
+    padding: 4,
+    borderRadius: 8,
+  },
+  refQrVerticalDiv: {
+    width: 1,
+    height: 124,
+  },
+  refQrPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#8B1D1D',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  refQrPillText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  refPoweredWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginBottom: 14,
+  },
+  refPoweredText: {
+    fontSize: 11,
   },
 });
 

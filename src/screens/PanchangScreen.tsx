@@ -15,7 +15,11 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import * as Location from 'expo-location';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 import { useTheme } from '../theme/ThemeContext';
+import { buildVipraLetterheadHtml } from '../utils/pdfLetterhead';
+import { AppNotify } from '../utils/appNotify';
 import {
   calculateDetailedPanchang,
   DetailedPanchangData,
@@ -134,6 +138,66 @@ const PanchangScreen = () => {
   const [availableLocations, setAvailableLocations] = useState(LOCATIONS);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [isFetchingLocation, setIsFetchingLocation] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const handleExportPdf = async () => {
+    if (!panchangData || isExportingPdf) return;
+    try {
+      setIsExportingPdf(true);
+      const dateLabel = currentDate.toLocaleDateString(isHi ? 'hi-IN' : 'en-IN', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      });
+      const locLabel = isHi ? location.name.hi : location.name.en;
+      const tithiVal = isHi ? panchangData.tithi.name.hi : panchangData.tithi.name.en;
+      const pakshaVal = isHi ? panchangData.paksha.hi : panchangData.paksha.en;
+      const html = await buildVipraLetterheadHtml({
+        reportTitle: `${isHi ? 'दैनिक पंचांग' : 'Daily Panchang'} — ${dateLabel}`,
+        isHi,
+        bodyStyles: `
+          .sub-meta { text-align: center; font-size: 11.5px; color: #6B7280; margin: -6px 0 14px 0; }
+          .section-title { color: #8B1D1D; font-size: 13px; font-weight: 700; margin: 14px 0 6px 0; border-bottom: 1px solid #EFECE8; padding-bottom: 4px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-bottom: 12px; }
+          td { padding: 7px 10px; border-bottom: 1px solid #F3EFEA; }
+          td.lbl { color: #6B7280; width: 42%; }
+          td.val { font-weight: 700; color: #1F2937; text-align: right; }
+        `,
+        bodyContent: `
+          <p class="sub-meta">${locLabel}</p>
+          <div class="section-title">${isHi ? 'पंचांग सारांश' : 'Panchang Summary'}</div>
+          <table>
+            <tr><td class="lbl">${isHi ? 'तिथि' : 'Tithi'}</td><td class="val">${pakshaVal} • ${tithiVal}</td></tr>
+            <tr><td class="lbl">${isHi ? 'सूर्योदय / सूर्यास्त' : 'Sunrise / Sunset'}</td><td class="val">${panchangData.sunrise} / ${panchangData.sunset}</td></tr>
+            <tr><td class="lbl">${isHi ? 'चन्द्रोदय / चन्द्रास्त' : 'Moonrise / Moonset'}</td><td class="val">${panchangData.moonrise} / ${panchangData.moonset}</td></tr>
+            <tr><td class="lbl">${isHi ? 'विक्रम संवत' : 'Vikram Samvat'}</td><td class="val">${isHi ? panchangData.vikramSamvat.hi : panchangData.vikramSamvat.en}</td></tr>
+            <tr><td class="lbl">${isHi ? 'शक संवत' : 'Shaka Samvat'}</td><td class="val">${isHi ? panchangData.shakaSamvat.hi : panchangData.shakaSamvat.en}</td></tr>
+            <tr><td class="lbl">${isHi ? 'संवत्सर' : 'Samvatsar'}</td><td class="val">${isHi ? panchangData.samvatsar.hi : panchangData.samvatsar.en}</td></tr>
+          </table>
+          <div class="section-title">${isHi ? 'शुभ एवं अशुभ समय' : 'Auspicious & Inauspicious Timings'}</div>
+          <table>
+            ${muhuratData.muhurat.day
+              .map(
+                (m: any) =>
+                  `<tr><td class="lbl">${m.name}</td><td class="val">${m.time}</td></tr>`,
+              )
+              .join('')}
+          </table>
+        `,
+      });
+      const { uri } = await Print.printToFileAsync({ html, base64: false });
+      await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });
+    } catch {
+      AppNotify.show({
+        type: 'error',
+        text1: isHi ? 'त्रुटि' : 'Error',
+        text2: isHi ? 'पंचांग PDF तैयार नहीं हो सकी।' : 'Could not export Panchang PDF.',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   const muhuratData = useMemo(() => getMuhuratData(isHi), [isHi]);
 
@@ -384,30 +448,45 @@ const PanchangScreen = () => {
           </View>
         </View>
 
-        {/* Location selector pill in header */}
-        <TouchableOpacity
-          style={[styles.locationHeaderPill, { backgroundColor: roseBg, borderColor: roseBorder }]}
-          onPress={() => setShowLocationPicker(true)}
-          activeOpacity={0.75}
-        >
-          {isFetchingLocation ? (
-            <ActivityIndicator size="small" color={accentColor} style={{ marginRight: 4 }} />
-          ) : (
-            <MaterialCommunityIcons
-              name="map-marker"
-              size={13}
-              color={accentColor}
-              style={{ marginRight: 3 }}
-            />
-          )}
-          <Text
-            style={[styles.locationHeaderPillText, { color: accentColor }]}
-            numberOfLines={1}
+        {/* Header Right: Location + PDF Export */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <TouchableOpacity
+            style={[styles.locationHeaderPill, { backgroundColor: roseBg, borderColor: roseBorder }]}
+            onPress={() => setShowLocationPicker(true)}
+            activeOpacity={0.75}
           >
-            {isHi ? location.name.hi.split(',')[0] : location.name.en.split(',')[0]}
-          </Text>
-          <Icon name="chevron-down" size={12} color={accentColor} style={{ marginLeft: 2 }} />
-        </TouchableOpacity>
+            {isFetchingLocation ? (
+              <ActivityIndicator size="small" color={accentColor} style={{ marginRight: 4 }} />
+            ) : (
+              <MaterialCommunityIcons
+                name="map-marker"
+                size={13}
+                color={accentColor}
+                style={{ marginRight: 3 }}
+              />
+            )}
+            <Text
+              style={[styles.locationHeaderPillText, { color: accentColor }]}
+              numberOfLines={1}
+            >
+              {isHi ? location.name.hi.split(',')[0] : location.name.en.split(',')[0]}
+            </Text>
+            <Icon name="chevron-down" size={12} color={accentColor} style={{ marginLeft: 2 }} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.locationHeaderPill, { backgroundColor: roseBg, borderColor: roseBorder, paddingHorizontal: 8 }]}
+            onPress={handleExportPdf}
+            disabled={isExportingPdf}
+            activeOpacity={0.75}
+          >
+            {isExportingPdf ? (
+              <ActivityIndicator size="small" color={accentColor} />
+            ) : (
+              <Icon name="download" size={13} color={accentColor} />
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Date Navigator Strip */}

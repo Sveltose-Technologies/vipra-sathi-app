@@ -21,6 +21,7 @@ import { Feather as Icon, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { buildVipraLetterheadHtml } from '../utils/pdfLetterhead';
 
 const PRIMARY_MAROON = '#8B1D1D';
 const SOFT_ROSE_BG = '#FFF0ED';
@@ -237,162 +238,55 @@ const SamagriScreen = () => {
     });
   };
 
-  const generateSamagriPdfHtml = () => {
-    const poojaTitle = getPoojaLabel(selectedPooja);
-    const dateStr = new Date().toLocaleDateString(i18n.language === 'hi' ? 'hi-IN' : 'en-IN', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
+  const handleExportPDF = async () => {
+    try {
+      setIsExporting(true);
+      const poojaTitle = getPoojaLabel(selectedPooja);
+      const dateStr = new Date().toLocaleDateString(isHi ? 'hi-IN' : 'en-IN', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      });
 
-    const isHi = i18n.language === 'hi';
+      const rowsHtml = fullList.map((item, idx) => {
+        const state = itemStates[item.id] || { checked: false, responsibility: 'yajman' };
+        const isYajman = state.responsibility !== 'pandit';
+        const name = getItemName(item);
+        return `
+          <tr style="background-color: ${idx % 2 === 0 ? '#FFFFFF' : '#FFFDF9'};">
+            <td style="text-align: center; font-weight: bold; padding: 9px 8px; border-bottom: 1px solid #EAD8C3; font-size: 12.5px;">${idx + 1}</td>
+            <td style="text-align: center; padding: 9px 8px; border-bottom: 1px solid #EAD8C3; font-size: 13px;">${state.checked ? '☑️' : '⬜'}</td>
+            <td style="padding: 9px 10px; border-bottom: 1px solid #EAD8C3; font-size: 13px; font-weight: 600; color: #2C2C2C;">
+              ${name}
+              ${item.isHawan ? `<span style="font-size: 10px; color: #D35400; background: #FDEED9; padding: 2px 6px; border-radius: 4px; margin-left: 6px; font-weight: bold;">${isHi ? 'हवन' : 'Hawan'}</span>` : ''}
+            </td>
+            <td style="text-align: center; padding: 9px 8px; border-bottom: 1px solid #EAD8C3; font-size: 12.5px; font-weight: bold; color: #555;">
+              ${getItemQty(item)}
+            </td>
+            <td style="text-align: center; padding: 9px 8px; border-bottom: 1px solid #EAD8C3;">
+              <span style="display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: bold; ${isYajman ? 'background-color: #FDEED9; color: #B3541E; border: 1px solid #FAD7A0;' : 'background-color: #E8F4F8; color: #1B4F72; border: 1px solid #AED6F1;'}">
+                ${isYajman ? (isHi ? 'यजमान' : 'Yajman') : (isHi ? 'पंडित जी' : 'Pandit')}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
 
-    const rowsHtml = fullList.map((item, idx) => {
-      const state = itemStates[item.id] || { checked: false, responsibility: 'yajman' };
-      const name = getItemName(item);
-      const isYajman = state.responsibility === 'yajman';
-      return `
-        <tr style="background-color: ${idx % 2 === 0 ? '#FFFFFF' : '#FFFDF9'};">
-          <td style="text-align: center; font-weight: bold; padding: 10px 8px; border-bottom: 1px solid #EAD8C3; font-size: 13px;">${idx + 1}</td>
-          <td style="text-align: center; padding: 10px 8px; border-bottom: 1px solid #EAD8C3; font-size: 14px;">${state.checked ? '☑️' : '⬜'}</td>
-          <td style="padding: 10px 12px; border-bottom: 1px solid #EAD8C3; font-size: 14px; font-weight: 600; color: #2C2C2C;">
-            ${name}
-            ${item.isHawan ? `<span style="font-size: 10px; color: #D35400; background: #FDEED9; padding: 2px 6px; border-radius: 4px; margin-left: 6px; font-weight: bold;">${isHi ? 'हवन' : 'Hawan'}</span>` : ''}
-          </td>
-          <td style="text-align: center; padding: 10px 8px; border-bottom: 1px solid #EAD8C3; font-size: 13px; font-weight: bold; color: #555;">
-            ${getItemQty(item)}
-          </td>
-          <td style="text-align: center; padding: 10px 8px; border-bottom: 1px solid #EAD8C3;">
-            <span style="display: inline-block; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; ${isYajman ? 'background-color: #FDEED9; color: #B3541E; border: 1px solid #FAD7A0;' : 'background-color: #E8F4F8; color: #1B4F72; border: 1px solid #AED6F1;'}">
-              ${isYajman ? (isHi ? 'यजमान' : 'Yajman') : (isHi ? 'पंडित जी' : 'Pandit')}
-            </span>
-          </td>
-        </tr>
-      `;
-    }).join('');
-
-    return `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
-          <title>${poojaTitle} - Samagri List</title>
-          <style>
-            body {
-              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans Devanagari", sans-serif;
-              padding: 24px;
-              color: #2D3748;
-              background-color: #FFF;
-              margin: 0;
-            }
-            .header-banner {
-              text-align: center;
-              border-bottom: 3px double #C85A17;
-              padding-bottom: 16px;
-              margin-bottom: 20px;
-            }
-            .om-symbol {
-              font-size: 28px;
-              color: #C85A17;
-              font-weight: bold;
-              margin-bottom: 2px;
-            }
-            .shree-ganesh {
-              font-size: 13px;
-              color: #8D3B03;
-              letter-spacing: 2px;
-              margin-bottom: 6px;
-              font-weight: 600;
-            }
-            .app-title {
-              font-size: 22px;
-              font-weight: 800;
-              color: #C85A17;
-              margin: 0 0 4px 0;
-              letter-spacing: 0.5px;
-            }
-            .doc-title {
-              font-size: 18px;
-              font-weight: 700;
-              color: #2C3E50;
-              margin: 4px 0;
-            }
-            .doc-subtitle {
-              font-size: 12px;
-              color: #7F8C8D;
-              margin: 0;
-            }
-            .summary-card {
-              background-color: #FFFBF5;
-              border: 1px solid #F5CBA7;
-              border-radius: 8px;
-              padding: 12px 16px;
-              margin-bottom: 20px;
-              display: flex;
-              justify-content: space-around;
-              text-align: center;
-            }
-            .stat-box {
-              flex: 1;
-            }
-            .stat-num {
-              font-size: 18px;
-              font-weight: 800;
-              color: #C85A17;
-            }
-            .stat-label {
-              font-size: 11px;
-              color: #7F8C8D;
-              text-transform: uppercase;
-              margin-top: 2px;
-            }
-            table {
-              width: 100%;
-              border-collapse: collapse;
-              margin-bottom: 24px;
-              border: 1px solid #EAD8C3;
-              border-radius: 8px;
-              overflow: hidden;
-            }
-            th {
-              background-color: #C85A17;
-              color: #FFFFFF;
-              padding: 10px 8px;
-              font-size: 12px;
-              font-weight: 700;
-              text-transform: uppercase;
-              letter-spacing: 0.5px;
-              border: none;
-            }
-            .notes-box {
-              background-color: #F8F9FA;
-              border-left: 4px solid #C85A17;
-              padding: 12px 16px;
-              border-radius: 4px;
-              font-size: 12px;
-              color: #555;
-              margin-bottom: 24px;
-            }
-            .footer {
-              text-align: center;
-              font-size: 11px;
-              color: #95A5A6;
-              border-top: 1px solid #EEE;
-              padding-top: 14px;
-              margin-top: 30px;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header-banner">
-            <div class="om-symbol">ॐ</div>
-            <div class="shree-ganesh">॥ श्री गणेशाय नमः ॥</div>
-            <h1 class="app-title">विप्र साथी • VIPRA SAARTHI</h1>
-            <div class="doc-title">${poojaTitle} — ${isHi ? 'सामग्री सूची' : 'Samagri List'}</div>
-            <p class="doc-subtitle">${isHi ? 'दिनांक' : 'Date'}: ${dateStr} ${includeHawan ? ' • ' + (isHi ? 'हवन सामग्री सम्मिलित' : 'Includes Hawan Samagri') : ''}</p>
-          </div>
-
+      const html = await buildVipraLetterheadHtml({
+        reportTitle: `${poojaTitle} — ${isHi ? 'सामग्री सूची' : 'Samagri List'}`,
+        isHi,
+        bodyStyles: `
+          .doc-subtitle { text-align: center; font-size: 11.5px; color: #6B7280; margin: -6px 0 14px 0; }
+          .summary-card { background-color: #FFFBF5; border: 1px solid #EAD8C3; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; display: flex; justify-content: space-around; text-align: center; }
+          .stat-box { flex: 1; }
+          .stat-num { font-size: 16px; font-weight: 800; color: #8B1D1D; }
+          .stat-label { font-size: 10.5px; color: #7F8C8D; margin-top: 2px; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 18px; border: 1px solid #EAD8C3; border-radius: 8px; overflow: hidden; }
+          th { background-color: #8B1D1D; color: #FFFFFF; padding: 9px 8px; font-size: 11.5px; font-weight: 700; border: none; }
+          .notes-box { background-color: #FDF6EE; border-left: 4px solid #8B1D1D; padding: 10px 14px; border-radius: 4px; font-size: 11.5px; color: #555; }
+        `,
+        bodyContent: `
+          <p class="doc-subtitle">${isHi ? 'दिनांक' : 'Date'}: ${dateStr}${includeHawan ? ' • ' + (isHi ? 'हवन सामग्री सम्मिलित' : 'Includes Hawan Samagri') : ''}</p>
           <div class="summary-card">
             <div class="stat-box">
               <div class="stat-num">${fullList.length}</div>
@@ -422,30 +316,18 @@ const SamagriScreen = () => {
                 <th style="width: 20%; text-align: center;">${isHi ? 'व्यवस्था' : 'Arranged By'}</th>
               </tr>
             </thead>
-            <tbody>
-              ${rowsHtml}
-            </tbody>
+            <tbody>${rowsHtml}</tbody>
           </table>
 
           <div class="notes-box">
             <strong>${isHi ? 'विशेष निर्देश:' : 'Important Instructions:'}</strong><br/>
             ${isHi
-        ? '• कृपया यजमान द्वारा चिह्नित सामग्री एक दिन पूर्व ही व्यवस्थित कर लें।<br/>• ताज़ा फूल, फल एवं पंचामृत पूजा के दिन ही मंगवाएं।'
-        : '• Please arrange items marked for Yajman one day prior to the ritual.<br/>• Fresh flowers, fruits, and panchamrit should be arranged on the day of the pooja.'}
+              ? '• कृपया यजमान द्वारा चिह्नित सामग्री एक दिन पूर्व ही व्यवस्थित कर लें।<br/>• ताज़ा फूल, फल एवं पंचामृत पूजा के दिन ही मंगवाएं।'
+              : '• Please arrange items marked for Yajman one day prior to the ritual.<br/>• Fresh flowers, fruits, and panchamrit should be arranged on the day of the pooja.'}
           </div>
+        `,
+      });
 
-          <div class="footer">
-            विप्र साथी (Vipra Saarthi) — सनातन वैदिक सेवा एवं कर्मकांड डिजिटल सहयोगी
-          </div>
-        </body>
-      </html>
-    `;
-  };
-
-  const handleExportPDF = async () => {
-    try {
-      setIsExporting(true);
-      const html = generateSamagriPdfHtml();
       const { uri } = await Print.printToFileAsync({
         html,
         base64: false,
