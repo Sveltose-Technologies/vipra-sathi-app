@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Vipra Sathi",
+    "name": "Vipra Saarthi",
     "slug": "viprasathi",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,7 +8,7 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": false,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#000000"
     },

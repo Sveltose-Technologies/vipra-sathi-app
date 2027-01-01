@@ -21,6 +21,9 @@ interface CustomHeaderProps {
   onNotificationPress?: () => void;
   showBack?: boolean;
   showThemeToggle?: boolean;
+  headerBgColor?: string;
+  headerTextColor?: string;
+  onBackPress?: () => void;
 }
 
 const CustomHeader: React.FC<CustomHeaderProps> = ({
@@ -31,12 +34,16 @@ const CustomHeader: React.FC<CustomHeaderProps> = ({
   onNotificationPress,
   showBack = false,
   showThemeToggle = false,
+  headerBgColor,
+  headerTextColor,
+  onBackPress,
 }) => {
   const { colors, isDark, setTheme } = useTheme();
   const navigation = useNavigation();
 
-  const iconColor = isDark ? '#FFF' : '#1E293B';
-  const textColor = isDark ? '#FFF' : '#1E293B';
+  const iconColor = headerTextColor || (isDark ? '#FFF' : '#1E293B');
+  const textColor = headerTextColor || (isDark ? '#FFF' : '#1E293B');
+  const bgColor = headerBgColor || colors.background;
 
   const insets = useSafeAreaInsets();
 
@@ -45,28 +52,28 @@ const CustomHeader: React.FC<CustomHeaderProps> = ({
   };
 
   return (
-    <View style={{ backgroundColor: colors.background, paddingTop: insets.top }}>
+    <View style={{ backgroundColor: bgColor, paddingTop: insets.top }}>
       <StatusBar
-        backgroundColor={colors.background}
-        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={bgColor}
+        barStyle="light-content"
         translucent={true}
       />
       <View
         style={[
           styles.container,
-          { backgroundColor: colors.background },
+          { backgroundColor: bgColor },
         ]}
       >
         {isHome ? (
           <View style={styles.logoContainer}>
             <Image
-              source={require('../../logo_ganesh.png')}
-              style={styles.logoGanesh}
+              source={require('../../assets/icon.png')}
+              style={styles.logoIcon}
               resizeMode="contain"
             />
             <Image
-              source={require('../../logo_text.png')}
-              style={styles.logoText}
+              source={require('../../assets/logo.png')}
+              style={[styles.logoText, { tintColor: textColor }]}
               resizeMode="contain"
             />
           </View>
@@ -74,10 +81,10 @@ const CustomHeader: React.FC<CustomHeaderProps> = ({
           <View style={styles.titleContainer}>
             {showBack && (
               <TouchableOpacity
-                onPress={() => navigation.goBack()}
+                onPress={onBackPress ? onBackPress : () => navigation.goBack()}
                 style={styles.backButton}
               >
-                <View style={[styles.backBtnCircle, { backgroundColor: isDark ? '#334155' : '#F3E8DB' }]}>
+                <View style={[styles.backBtnCircle, { backgroundColor: 'rgba(255,255,255,0.15)' }]}>
                   <Icon name="arrow-left" size={20} color={textColor} />
                 </View>
               </TouchableOpacity>
@@ -93,13 +100,13 @@ const CustomHeader: React.FC<CustomHeaderProps> = ({
 
         <View style={styles.rightActions}>
           {showThemeToggle && (
-            <TouchableOpacity style={[styles.iconBtn, { backgroundColor: isDark ? colors.surface : '#FFFFFF', borderColor: isDark ? colors.border : '#F3E8DB' }]} onPress={toggleTheme}>
+            <TouchableOpacity style={[styles.iconBtn, { backgroundColor: 'rgba(255,255,255,0.15)', borderColor: 'rgba(255,255,255,0.3)' }]} onPress={toggleTheme}>
               <Icon name={isDark ? 'sun' : 'moon'} size={16} color={iconColor} />
             </TouchableOpacity>
           )}
 
           {isHome && (
-            <TouchableOpacity style={[styles.iconBtn, { backgroundColor: isDark ? colors.surface : '#FFFFFF', borderColor: isDark ? colors.border : '#F3E8DB' }]} onPress={onNotificationPress}>
+            <TouchableOpacity style={[styles.iconBtn, { backgroundColor: 'rgba(255,255,255,0.15)', borderColor: 'rgba(255,255,255,0.3)' }]} onPress={onNotificationPress}>
               <Icon name="bell" size={16} color={iconColor} />
               {notificationCount > 0 && (
                 <View style={styles.badge}>
@@ -137,14 +144,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  logoGanesh: {
-    width: 50,
-    height: 50,
+  logoIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
   },
   logoText: {
-    width: 75,
-    height: 22,
-    marginLeft: 2,
+    width: 90,
+    height: 26,
+    marginLeft: 8,
   },
   titleContainer: {
     flexDirection: 'row',
@@ -173,7 +181,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   titleText: {
-    fontSize: 14,
+    fontSize: 12.5,
     fontWeight: 'bold',
     flexShrink: 1,
   },
