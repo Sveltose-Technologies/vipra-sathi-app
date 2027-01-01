@@ -13,9 +13,10 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Feather as Icon } from '@expo/vector-icons';
-import Toast from 'react-native-toast-message';
-import { axiosInstance } from '../api/axios';
+import { AppNotify } from '../utils/appNotify';
+import { authApi } from '../api/auth';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from 'react-i18next';
 import { ActivityIndicator } from 'react-native';
 
 const { width, height } = Dimensions.get('window');
@@ -23,55 +24,53 @@ const { width, height } = Dimensions.get('window');
 const BG_COLOR = '#FDF0E6';
 
 const LoginScreen = ({ navigation }: any) => {
-  const { login, continueAsGuest } = useAuth();
-  const [mobileNumber, setMobileNumber] = useState('');
-  const [password, setPassword] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const { continueAsGuest } = useAuth();
+  const { i18n } = useTranslation();
+  const isHi = i18n.language === 'hi' || i18n.language?.startsWith('hi');
 
-  const handleLogin = async () => {
-    if (!mobileNumber || mobileNumber.length < 10) {
-      Toast.show({
+  const [mobileNumber, setMobileNumber] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleSendOtp = async () => {
+    const cleanMobile = mobileNumber.replace(/\D/g, '');
+    if (cleanMobile.length !== 10) {
+      AppNotify.show({
         type: 'error',
-        text1: 'Invalid Number',
-        text2: 'Please enter a valid 10-digit mobile number',
-      });
-      return;
-    }
-    if (!password) {
-      Toast.show({
-        type: 'error',
-        text1: 'Missing Password',
-        text2: 'Please enter your password',
+        text1: isHi ? 'अमान्य मोबाइल नंबर' : 'Invalid Number',
+        text2: isHi
+          ? 'कृपया 10 अंकों का मान्य मोबाइल नंबर दर्ज करें'
+          : 'Please enter a valid 10-digit mobile number',
       });
       return;
     }
 
     setIsLoading(true);
     try {
-      const response = await axiosInstance.post('/auth/login', {
-        mobileNumber,
-        password,
-      });
-      
-      const userData = response.data.data || response.data.user || response.data;
-      
-      await login({
-        id: userData.id || userData._id || 'unknown_id',
-        fullName: userData.fullName || '',
-        displayName: userData.displayName || '',
-        email: userData.email || '',
-        mobileNumber: userData.mobileNumber || mobileNumber,
-        role: userData.role || 'user',
+      const res = await authApi.sendOtp(cleanMobile);
+      const sessionId = res?.sessionId || res?.data?.sessionId || '';
+      if (!sessionId) {
+        AppNotify.show({
+          type: 'error',
+          text1: isHi ? 'त्रुटि' : 'OTP Error',
+          text2: res?.message || (isHi ? 'OTP सत्र प्राप्त नहीं हुआ।' : 'Could not start OTP session.'),
+        });
+        return;
+      }
+
+      AppNotify.show({
+        type: 'success',
+        text1: isHi ? 'OTP भेजा गया' : 'OTP Sent',
+        text2: isHi
+          ? `+91 ${cleanMobile} पर OTP भेजा गया है`
+          : `Verification code sent to +91 ${cleanMobile}`,
       });
 
-      Toast.show({
-        type: 'success',
-        text1: 'Welcome!',
-        text2: 'You have successfully logged in.',
+      navigation.navigate('VerifyOtp', {
+        mobile: cleanMobile,
+        sessionId,
       });
     } catch (error) {
-      console.log('Login error:', error);
+      console.log('Send OTP error:', error);
     } finally {
       setIsLoading(false);
     }
@@ -89,136 +88,107 @@ const LoginScreen = ({ navigation }: any) => {
       >
         {/* Background temple watermark */}
         <Image
-          source={require('../assets/images/onboarding_1.jpg')}
+          source={require('../assets/images/login_bg.jpg')}
           style={styles.bgTemple}
           resizeMode="cover"
-        />
-        <LinearGradient
-          colors={['transparent', BG_COLOR + 'DD', BG_COLOR]}
-          style={styles.bgOverlay}
         />
 
         <View style={styles.content}>
           {/* Logo */}
           <View style={styles.logoContainer}>
             <Image
-              source={require('../../logo.png')}
+              source={require('../../assets/icon.png')}
               style={styles.logo}
               resizeMode="contain"
             />
           </View>
 
-          {/* Welcome Text */}
-          <Text style={styles.welcomeText}>Welcome to</Text>
-          <Text style={styles.brandText}>Vipra Sathi</Text>
+          {/* Brand Name */}
+          <Text style={styles.brandText}>{isHi ? 'विप्र सारथी' : 'Vipra Saarthi'}</Text>
 
           {/* Lotus Divider */}
-          <View style={styles.dividerContainer}>
-            <View style={styles.dividerLine} />
-            <View style={styles.lotusContainer}>
-              <Icon name="sun" size={16} color="#C75B12" />
-            </View>
-            <View style={styles.dividerLine} />
-          </View>
+          {/* <View style={styles.lotusDivider}>
+            <Icon name="sun" size={14} color="#D4AF37" />
+          </View> */}
+
+          {/* Welcome Text */}
+          <Text style={styles.welcomeText}>{isHi ? 'आपका स्वागत है' : 'Welcome'}</Text>
 
           {/* Subtitle */}
           <Text style={styles.subtitle}>
-            Enter your mobile number{'\n'}to get started
+            {isHi ? 'OTP सत्यापन के लिए अपना मोबाइल नंबर दर्ज करें' : 'Enter your mobile number to receive an OTP'}
           </Text>
 
           {/* Mobile Input */}
-          <View style={styles.inputSection}>
-            <Text style={styles.inputLabel}>Mobile Number</Text>
-            <View style={styles.inputContainer}>
-              <View style={styles.phoneIconContainer}>
-                <Icon name="phone" size={18} color="#C75B12" />
-              </View>
-              <TextInput
-                style={styles.textInput}
-                placeholder="Enter 10-digit mobile number"
-                placeholderTextColor="#9CA3AF"
-                keyboardType="phone-pad"
-                autoCapitalize="none"
-                value={mobileNumber}
-                onChangeText={(text) =>
-                  setMobileNumber(text.replace(/[^0-9]/g, ''))
-                }
-                maxLength={10}
-              />
+          <View style={styles.inputContainer}>
+            <View style={styles.countryCodeContainer}>
+              <Text style={styles.flagEmoji}>🇮🇳</Text>
+              <Text style={styles.countryCode}>+91</Text>
             </View>
+            <View style={styles.verticalDivider} />
+            <TextInput
+              style={styles.textInput}
+              placeholder={isHi ? 'मोबाइल नंबर' : 'Mobile Number'}
+              placeholderTextColor="#9CA3AF"
+              keyboardType="phone-pad"
+              autoCapitalize="none"
+              value={mobileNumber}
+              onChangeText={(text) =>
+                setMobileNumber(text.replace(/[^0-9]/g, ''))
+              }
+              maxLength={10}
+            />
           </View>
 
-          {/* Password Input */}
-          <View style={styles.inputSection}>
-            <Text style={styles.inputLabel}>Password</Text>
-            <View style={styles.inputContainer}>
-              <View style={styles.phoneIconContainer}>
-                <Icon name="lock" size={18} color="#C75B12" />
-              </View>
-              <TextInput
-                style={styles.textInput}
-                placeholder="Enter your password"
-                placeholderTextColor="#9CA3AF"
-                secureTextEntry={!isPasswordVisible}
-                autoCapitalize="none"
-                value={password}
-                onChangeText={setPassword}
-              />
-              <TouchableOpacity 
-                style={styles.eyeIconContainer} 
-                onPress={() => setIsPasswordVisible(!isPasswordVisible)}
-              >
-                <Icon name={isPasswordVisible ? "eye" : "eye-off"} size={18} color="#9CA3AF" />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Login Button */}
+          {/* Send OTP Button */}
           <TouchableOpacity
-            style={styles.otpButton}
-            onPress={handleLogin}
+            style={styles.loginButton}
+            onPress={handleSendOtp}
             activeOpacity={0.85}
             disabled={isLoading}
           >
-            <LinearGradient
-              colors={['#C75B12', '#E8944A']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.otpButtonGradient}
-            >
-              {isLoading ? (
-                <ActivityIndicator color="#FFF" />
-              ) : (
-                <>
-                  <Text style={styles.otpButtonText}>Login</Text>
-                  <Icon name="arrow-right" size={20} color="#FFF" />
-                </>
-              )}
-            </LinearGradient>
+            {isLoading ? (
+              <ActivityIndicator color="#FFF" />
+            ) : (
+              <>
+                <Text style={styles.loginButtonText}>{isHi ? 'OTP भेजें' : 'Send OTP'}</Text>
+                <Icon name="arrow-right" size={20} color="#FFF" style={styles.loginButtonIcon} />
+              </>
+            )}
           </TouchableOpacity>
 
-          {/* Secure Badge */}
-          <View style={styles.secureContainer}>
-            <View style={styles.secureLine} />
-            <View style={styles.secureContent}>
-              <Icon name="shield" size={14} color="#16A34A" />
-              <Text style={styles.secureText}>Your data is secure with us</Text>
-            </View>
-            <View style={styles.secureLine} />
+          {/* OR Divider */}
+          <View style={styles.orDividerContainer}>
+            <View style={styles.orLine} />
+            <Text style={styles.orText}>{isHi ? 'या' : 'or'}</Text>
+            <View style={styles.orLine} />
           </View>
 
-          {/* Guest option */}
-          <TouchableOpacity style={styles.guestBtn} onPress={continueAsGuest}>
-            <Text style={styles.guestText}>Continue as Guest</Text>
+          {/* Guest Login Button */}
+          <TouchableOpacity
+            style={styles.guestButton}
+            onPress={continueAsGuest}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.guestButtonText}>{isHi ? 'अतिथि के रूप में जारी रखें' : 'Continue as Guest'}</Text>
+            <Icon name="user" size={18} color="#800000" style={styles.guestButtonIcon} />
           </TouchableOpacity>
 
-          {/* Bottom Temple Illustration */}
-          <View style={styles.bottomSection}>
-            <Image
-              source={require('../assets/images/onboarding_1.jpg')}
-              style={styles.templeBottom}
-              resizeMode="cover"
-            />
+          <View style={{ flex: 1 }} />
+
+          {/* Footer Terms */}
+          <View style={styles.footerContainer}>
+            <Text style={styles.footerText}>
+              {isHi ? 'जारी रखकर आप ' : 'By continuing, you agree to our '}
+              <Text style={styles.footerLink} onPress={() => { /* Navigate to Terms */ }}>{isHi ? 'नियम' : 'Terms'}</Text>
+              {isHi ? ' और ' : ' and '}
+              <Text style={styles.footerLink} onPress={() => { /* Navigate to Privacy Policy */ }}>{isHi ? 'गोपनीयता नीति' : 'Privacy Policy'}</Text>
+              {isHi ? ' से सहमत हैं।' : '.'}
+            </Text>
+
+            <View style={styles.omDivider}>
+              <Text style={styles.omText}>- ॐ -</Text>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -229,171 +199,213 @@ const LoginScreen = ({ navigation }: any) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: BG_COLOR,
+    backgroundColor: '#F8E6CE',
   },
   scrollContent: {
     flexGrow: 1,
   },
   bgTemple: {
     position: 'absolute',
-    top: 20,
-    right: -30,
-    width: width * 0.7,
-    height: height * 0.42,
-    opacity: 0.1,
-  },
-  bgOverlay: {
-    position: 'absolute',
     top: 0,
     left: 0,
-    right: 0,
-    bottom: 0,
+    width: '100%',
+    height: '100%',
   },
   content: {
     flex: 1,
-    paddingHorizontal: 28,
-    paddingTop: 50,
+    paddingHorizontal: 24,
+    paddingTop: 60,
+    alignItems: 'center',
   },
   logoContainer: {
-    alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 10,
+    shadowColor: '#800000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 8,
+    borderRadius: 60,
+    backgroundColor: '#fff',
+    padding: 4,
   },
   logo: {
-    width: 110,
-    height: 110,
-  },
-  welcomeText: {
-    fontSize: 20,
-    fontWeight: '500',
-    color: '#1E293B',
-    marginBottom: 2,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
   },
   brandText: {
-    fontSize: 38,
+    fontSize: 24,
     fontWeight: 'bold',
-    color: '#C75B12',
-    marginBottom: 14,
+    color: '#800000',
+    marginBottom: 6,
   },
-  dividerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-    width: '50%',
+  lotusDivider: {
+    marginBottom: 20,
   },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#E5A872',
-  },
-  lotusContainer: {
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  subtitle: {
-    fontSize: 15,
-    color: '#6B7280',
-    lineHeight: 22,
-    marginBottom: 28,
-  },
-  inputSection: {
-    width: '100%',
-    marginBottom: 16,
-  },
-  inputLabel: {
-    fontSize: 13,
-    fontWeight: '600',
+  welcomeText: {
+    fontSize: 24,
+    fontWeight: 'bold',
     color: '#1E293B',
     marginBottom: 8,
+  },
+  subtitle: {
+    fontSize: 12.5,
+    color: '#6B7280',
+    marginBottom: 20,
+    textAlign: 'center',
   },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E8DDD4',
-    overflow: 'hidden',
+    marginBottom: 16,
+    width: '100%',
+    height: 45,
   },
-  phoneIconContainer: {
+  countryCodeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 16,
-    backgroundColor: '#FFF5EE',
-    borderRightWidth: 1,
-    borderRightColor: '#E8DDD4',
+  },
+  iconOnlyContainer: {
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  flagEmoji: {
+    fontSize: 16,
+    marginRight: 6,
+  },
+  countryCode: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  verticalDivider: {
+    width: 1,
+    height: '50%',
+    backgroundColor: '#E8DDD4',
   },
   textInput: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    fontSize: 16,
+    paddingHorizontal: 12,
+    fontSize: 13,
     color: '#1E293B',
   },
   eyeIconContainer: {
     paddingHorizontal: 16,
-    paddingVertical: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
-  otpButton: {
+  loginButton: {
     width: '100%',
-    marginTop: 8,
-    borderRadius: 30,
-    overflow: 'hidden',
-  },
-  otpButtonGradient: {
+    height: 45,
+    backgroundColor: '#6A0000',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 18,
-    gap: 8,
+    marginTop: 10,
+    shadowColor: '#6A0000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 5,
+    elevation: 5,
   },
-  otpButtonText: {
+  loginButtonText: {
     color: '#FFFFFF',
-    fontSize: 17,
+    fontSize: 14,
     fontWeight: 'bold',
   },
-  secureContainer: {
+  loginButtonIcon: {
+    position: 'absolute',
+    right: 20,
+  },
+  orDividerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 20,
     width: '100%',
+    marginVertical: 24,
   },
-  secureLine: {
+  orLine: {
     flex: 1,
     height: 1,
-    backgroundColor: '#E5A872',
+    backgroundColor: '#D1D5DB',
   },
-  secureContent: {
+  orText: {
+    paddingHorizontal: 16,
+    color: '#6B7280',
+    fontSize: 12.5,
+  },
+  googleButton: {
+    width: '100%',
+    height: 55,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    gap: 6,
+    justifyContent: 'center',
   },
-  secureText: {
-    fontSize: 12,
-    color: '#6B7280',
-  },
-  guestBtn: {
+  guestButton: {
+    width: '100%',
+    height: 45,
+    backgroundColor: '#FFF5EE',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E8D4B4',
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 16,
-    paddingVertical: 12,
+    justifyContent: 'center',
+    // marginTop: 5,
   },
-  guestText: {
+  guestButtonText: {
+    color: '#800000',
+    fontSize: 12.5,
+    fontWeight: 'bold',
+  },
+  guestButtonIcon: {
+    position: 'absolute',
+    right: 20,
+  },
+  googleIconCircle: {
+    position: 'absolute',
+    left: 20,
+  },
+  googleG: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#4285F4',
+  },
+  googleButtonText: {
+    color: '#1E293B',
     fontSize: 14,
     fontWeight: '600',
+  },
+  footerContainer: {
+    marginTop: 10,
+    marginBottom: 20,
+    alignItems: 'center',
+  },
+  footerText: {
+    fontSize: 12,
     color: '#6B7280',
+    textAlign: 'center',
+  },
+  footerLink: {
+    color: '#800000',
     textDecorationLine: 'underline',
   },
-  bottomSection: {
-    alignItems: 'center',
-    marginTop: 16,
-    paddingBottom: 10,
+  omDivider: {
+    marginTop: 20,
   },
-  templeBottom: {
-    width: width,
-    height: 160,
-    opacity: 0.2,
+  omText: {
+    color: '#D4AF37',
+    fontSize: 20,
   },
 });
 

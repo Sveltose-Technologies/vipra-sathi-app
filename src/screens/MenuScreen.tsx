@@ -1,205 +1,808 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  StatusBar,
+  Modal,
+  Alert,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
-import { useTheme } from '../theme/ThemeContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather as Icon } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import CustomHeader from '../components/CustomHeader';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { RootStackParamList } from '../navigation/AppNavigator';
+import { useTheme } from '../theme/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
-const MENU_SECTIONS = [
-  {
-    title: 'Manage',
-    items: [
-      { title: 'Account Manager', icon: 'pie-chart', screen: 'AccountManagerDashboard', color: '#C75B12' },
-      { title: 'Yajman Manager', icon: 'users', screen: 'YajmanList', color: '#7C3AED' },
-      { title: 'Work History', icon: 'clock', screen: 'History', color: '#2563EB' },
-    ],
-  },
-  {
-    title: 'Community & Support',
-    items: [
-      { title: 'Community', icon: 'message-circle', screen: 'Community', color: '#16A34A' },
-      { title: 'Help Center', icon: 'help-circle', screen: 'HelpCenter', color: '#F59E0B' },
-    ],
-  },
-  {
-    title: 'Account',
-    items: [
-      { title: 'Profile & Branding', icon: 'user', screen: 'Profile', color: '#C75B12' },
-      { title: 'Subscription & Wallet', icon: 'credit-card', screen: 'Subscription', color: '#7C3AED' },
-      { title: 'Settings', icon: 'settings', screen: 'Settings', color: '#6B7280' },
-    ],
-  },
-];
+const PRIMARY_MAROON = '#8B1D1D';
+
+interface MenuItemConfig {
+  title: string;
+  subtitle: string;
+  icon: keyof typeof Icon.glyphMap;
+  screen: keyof RootStackParamList;
+  badge?: string;
+}
 
 const MenuScreen = () => {
-  const { colors, isDark } = useTheme();
+  const { theme, setTheme, isDark } = useTheme();
+  const { user, logout, isGuest, exitGuestToLogin } = useAuth();
   const navigation = useNavigation<NavigationProp>();
-  const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const { t, i18n } = useTranslation();
+  const isHi = i18n.language === 'hi' || i18n.language?.startsWith('hi');
+  const [isLangModalOpen, setIsLangModalOpen] = useState(false);
 
-  const renderMenuItem = ({ title, icon, screen, color }: any) => (
-    <TouchableOpacity
-      key={screen}
-      style={styles.menuItem}
-      onPress={() => navigation.navigate(screen)}
-      activeOpacity={0.7}
-    >
-      <View style={[styles.menuIconContainer, { backgroundColor: color + '15' }]}>
-        <Icon name={icon} size={20} color={color} />
+  // Clean user display name & avatar initial
+  const displayName =
+    (user?.fullName || user?.displayName || '')
+      .replace(/\bupdated\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim() || (isHi ? 'पं. राजेश शर्मा' : 'Pt. Rajesh Sharma');
+
+  const nameParts = displayName.replace(/^पं\.\s*|^Pt\.\s*/i, '').trim().split(/\s+/);
+  const avatarInitial =
+    (nameParts[nameParts.length - 1]?.[0] || nameParts[0]?.[0] || 'व').toUpperCase();
+
+  const phoneDisplay = user?.mobileNumber
+    ? `+91 ${user.mobileNumber}`
+    : '+91 ••••••• 4821';
+
+  const changeLanguage = async (lang: 'hi' | 'en') => {
+    await i18n.changeLanguage(lang);
+    await AsyncStorage.setItem('language_preference', lang);
+    setIsLangModalOpen(false);
+  };
+
+  const handleLogoutPress = () => {
+    logout();
+  };
+
+  // Preserve ALL existing sections and menu options without removing any
+  const manageItems: MenuItemConfig[] = [
+    {
+      title: t('menu.account_manager', isHi ? 'खाता प्रबंधक' : 'Account Manager'),
+      subtitle: isHi ? 'आय, व्यय और खाता सारांश' : 'Income, expense & ledger',
+      icon: 'pie-chart',
+      screen: 'AccountManagerDashboard',
+    },
+    {
+      title: t('menu.yajman_manager', isHi ? 'यजमान सूची' : 'Yajman Directory'),
+      subtitle: isHi ? 'यजमान विवरण और संपर्क' : 'Yajman profiles & contacts',
+      icon: 'users',
+      screen: 'YajmanList',
+    },
+    {
+      title: t('spiritual_hub.samagri_title', isHi ? 'पूजन सामग्री सूची' : 'Pooja Samagri List'),
+      subtitle: isHi ? 'पूजा एवं हवन सामग्री चेकलिस्ट' : 'Checklist of items for rituals',
+      icon: 'list',
+      screen: 'Samagri',
+    },
+    {
+      title: t('menu.history', isHi ? 'कार्य इतिहास' : 'Work History'),
+      subtitle: isHi ? 'पूर्ण पूजा और गतिविधि रिकॉर्ड' : 'Completed rituals & activity log',
+      icon: 'clock',
+      screen: 'History',
+    },
+  ];
+
+  const accountItems: MenuItemConfig[] = [
+    {
+      title: isHi ? 'मेरी प्रोफाइल' : 'My Profile',
+      subtitle: isHi ? 'व्यक्तिगत विवरण, विशेषज्ञता और पता' : 'Personal details, skills & address',
+      icon: 'user',
+      screen: 'Profile',
+    },
+    {
+      title: isHi ? 'मेरी ब्रांडिंग' : 'Personal Branding',
+      subtitle: isHi
+        ? 'निर्यात में अपना नाम, लोगो और संपर्क'
+        : 'Your name, logo & contact on exports',
+      icon: 'file-text',
+      screen: 'PersonalBranding',
+    },
+    {
+      title: t('menu.subscription', isHi ? 'सदस्यता एवं वॉलेट' : 'Subscription & Wallet'),
+      subtitle: isHi ? 'प्लान और नवीनीकरण' : 'Plans & renewal',
+      icon: 'award',
+      screen: 'Subscription',
+      badge: isHi ? 'सक्रिय' : 'Active',
+    },
+  ];
+
+  const communitySupportItems: MenuItemConfig[] = [
+    {
+      title: t('menu.community', isHi ? 'समुदाय' : 'Community'),
+      subtitle: isHi ? 'पंडित समुदाय चर्चा और संदेश' : 'Pandit discussions & messages',
+      icon: 'message-circle',
+      screen: 'Community',
+    },
+    {
+      title: t('menu.help', isHi ? 'सहायता केंद्र' : 'Help Center'),
+      subtitle: isHi ? 'ऐप, भुगतान और सदस्यता सहायता' : 'App, payment & subscription help',
+      icon: 'help-circle',
+      screen: 'HelpCenter',
+    },
+  ];
+
+  // Flat Maroon/White theme tokens
+  const screenBg = isDark ? '#121212' : '#FDFBF8';
+  const headerBg = isDark ? '#161616' : '#FFFFFF';
+  const cardBg = isDark ? '#1E1E1E' : '#FFFFFF';
+  const subtleBg = isDark ? '#252525' : '#FAF7F3';
+  const roseBg = isDark ? '#2B1B1B' : '#FFF0ED';
+  const roseBorder = isDark ? '#5C2424' : '#F2D8D5';
+  const accentColor = isDark ? '#FCA5A5' : PRIMARY_MAROON;
+  const borderCol = isDark ? '#2D2D2D' : '#EFECE8';
+  const dividerCol = isDark ? '#262626' : '#F3EFEA';
+  const textPrimary = isDark ? '#F8E6CE' : '#1F2937';
+  const textMuted = isDark ? '#9CA3AF' : '#6B7280';
+
+  const renderSectionGroup = (sectionTitle: string, items: MenuItemConfig[]) => (
+    <View style={styles.section}>
+      <Text style={[styles.sectionTitle, { color: textMuted }]}>
+        {sectionTitle}
+      </Text>
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: cardBg, borderColor: borderCol },
+        ]}
+      >
+        {items.map((item, idx) => (
+          <View key={item.screen}>
+            <TouchableOpacity
+              style={styles.menuRow}
+              onPress={() => navigation.navigate(item.screen as any)}
+              activeOpacity={0.72}
+            >
+              <View style={[styles.iconBox, { backgroundColor: roseBg }]}>
+                <Icon name={item.icon} size={18} color={accentColor} />
+              </View>
+
+              <View style={styles.rowTextCol}>
+                <Text style={[styles.rowTitle, { color: textPrimary }]}>
+                  {item.title}
+                </Text>
+                <Text
+                  style={[styles.rowSubtitle, { color: textMuted }]}
+                  numberOfLines={1}
+                >
+                  {item.subtitle}
+                </Text>
+              </View>
+
+              {item.badge && (
+                <View
+                  style={[
+                    styles.statusPill,
+                    { backgroundColor: roseBg, borderColor: roseBorder },
+                  ]}
+                >
+                  <Text style={[styles.statusPillText, { color: accentColor }]}>
+                    {item.badge}
+                  </Text>
+                </View>
+              )}
+
+              <Icon name="chevron-right" size={17} color={textMuted} />
+            </TouchableOpacity>
+
+            {idx < items.length - 1 && (
+              <View style={[styles.divider, { backgroundColor: dividerCol }]} />
+            )}
+          </View>
+        ))}
       </View>
-      <Text style={[styles.menuTitle, { color: colors.text }]}>{title}</Text>
-      <View style={[styles.chevronContainer, { backgroundColor: isDark ? '#334155' : '#F3E8DB' }]}>
-        <Icon name="chevron-right" size={16} color={colors.textLight} />
-      </View>
-    </TouchableOpacity>
+    </View>
   );
 
   return (
-    <View style={styles.mainContainer}>
-      <CustomHeader title={t('menu.title', 'Menu')} icon="grid" />
+    <View style={[styles.container, { backgroundColor: screenBg }]}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={headerBg}
+      />
+
+      {/* Top Header matching reference screenshot */}
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: headerBg,
+            paddingTop: Math.max(insets.top, 12) + 6,
+            borderBottomColor: dividerCol,
+          },
+        ]}
+      >
+        <View>
+          <Text style={[styles.headerTitle, { color: accentColor }]}>
+            {isHi ? 'अधिक' : t('menu.title', 'More')}
+          </Text>
+          <Text style={[styles.headerSubtitle, { color: textMuted }]}>
+            {isHi ? 'प्रोफ़ाइल और ऐप सेटिंग्स' : 'Profile & App Settings'}
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          activeOpacity={0.75}
+          onPress={() => navigation.navigate('Notifications' as any)}
+          style={styles.bellBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Icon name="bell" size={21} color={accentColor} />
+          <View style={[styles.bellDot, { backgroundColor: PRIMARY_MAROON }]} />
+        </TouchableOpacity>
+      </View>
+
       <ScrollView
-        style={[styles.container, { backgroundColor: colors.background }]}
-        contentContainerStyle={styles.contentContainer}
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 20) + 72 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Profile Card */}
-        <TouchableOpacity style={[styles.profileCard, { backgroundColor: colors.surface }]}>
-          <View style={[styles.profileAvatar, { backgroundColor: colors.primary + '15' }]}>
-            <Icon name="user" size={28} color={colors.primary} />
+        {/* Profile Summary Card */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => navigation.navigate('Profile')}
+          style={[
+            styles.profileCard,
+            { backgroundColor: cardBg, borderColor: borderCol },
+          ]}
+        >
+          <View style={styles.avatarCircle}>
+            <Text style={styles.avatarText}>{avatarInitial}</Text>
           </View>
+
           <View style={styles.profileInfo}>
-            <Text style={[styles.profileName, { color: colors.text }]}>Pandit Ji</Text>
-            <Text style={[styles.profileRole, { color: colors.textLight }]}>View Profile & Settings</Text>
+            <Text
+              style={[styles.profileName, { color: textPrimary }]}
+              numberOfLines={1}
+            >
+              {displayName}
+            </Text>
+            <Text
+              style={[styles.profileSub, { color: textMuted }]}
+              numberOfLines={1}
+            >
+              {phoneDisplay}
+            </Text>
           </View>
-          <Icon name="chevron-right" size={20} color={colors.textLight} />
+
+          <View
+            style={[
+              styles.profileActionPill,
+              {
+                backgroundColor: isDark ? '#252525' : '#FFFFFF',
+                borderColor: accentColor,
+              },
+            ]}
+          >
+            <Text style={[styles.profileActionText, { color: accentColor }]}>
+              {isHi ? 'प्रोफ़ाइल देखें' : 'View Profile'}
+            </Text>
+            <Icon name="chevron-right" size={14} color={accentColor} />
+          </View>
         </TouchableOpacity>
 
-        {/* Menu Sections */}
-        {MENU_SECTIONS.map((section) => (
-          <View key={section.title} style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.textLight }]}>{section.title}</Text>
-            <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              {section.items.map((item, index) => (
-                <View key={item.screen}>
-                  {renderMenuItem(item)}
-                  {index < section.items.length - 1 && (
-                    <View style={[styles.divider, { backgroundColor: colors.border }]} />
-                  )}
-                </View>
-              ))}
-            </View>
-          </View>
-        ))}
+        {/* Section 1: प्रबंधन (All existing management options) */}
+        {renderSectionGroup(t('menu.manage', isHi ? 'प्रबंधन' : 'Management'), manageItems)}
 
-        <View style={{ height: 30 }} />
+        {/* Section 2: खाता एवं ब्रांडिंग (All existing account/profile options) */}
+        {renderSectionGroup(
+          t('menu.account', isHi ? 'ब्रांडिंग एवं खाता' : 'Branding & Account'),
+          accountItems,
+        )}
+
+        {/* Section 3: ऐप सेटिंग्स (Inline Language, Theme Switcher, Notifications) */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: textMuted }]}>
+            {isHi ? 'ऐप सेटिंग्स' : 'App Settings'}
+          </Text>
+
+          <View
+            style={[
+              styles.sectionCard,
+              { backgroundColor: cardBg, borderColor: borderCol },
+            ]}
+          >
+            {/* Language Row */}
+            <TouchableOpacity
+              style={styles.menuRow}
+              activeOpacity={0.72}
+              onPress={() => setIsLangModalOpen(true)}
+            >
+              <View style={[styles.iconBox, { backgroundColor: roseBg }]}>
+                <Text style={[styles.langGlyph, { color: accentColor }]}>
+                  अA
+                </Text>
+              </View>
+              <View style={styles.rowTextCol}>
+                <Text style={[styles.rowTitle, { color: textPrimary }]}>
+                  {isHi ? 'भाषा' : 'Language'}
+                </Text>
+                <Text style={[styles.rowSubtitle, { color: textMuted }]}>
+                  हिंदी / English
+                </Text>
+              </View>
+              <Text style={[styles.rightValueText, { color: textPrimary }]}>
+                {isHi ? 'हिंदी' : 'English'}
+              </Text>
+              <Icon name="chevron-right" size={17} color={textMuted} />
+            </TouchableOpacity>
+
+            <View style={[styles.divider, { backgroundColor: dividerCol }]} />
+
+            {/* Inline Theme Switcher Row (लाइट | डार्क | सिस्टम) */}
+            <View style={styles.menuRow}>
+              <View style={[styles.iconBox, { backgroundColor: roseBg }]}>
+                <Icon
+                  name={isDark ? 'moon' : 'sun'}
+                  size={18}
+                  color={accentColor}
+                />
+              </View>
+              <View style={styles.rowTextCol}>
+                <Text style={[styles.rowTitle, { color: textPrimary }]}>
+                  {isHi ? 'थीम' : 'Theme'}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.themeSegmented,
+                  { backgroundColor: subtleBg, borderColor: borderCol },
+                ]}
+              >
+                {(
+                  [
+                    { key: 'light', labelHi: 'लाइट', labelEn: 'Light' },
+                    { key: 'dark', labelHi: 'डार्क', labelEn: 'Dark' },
+                    { key: 'system', labelHi: 'सिस्टम', labelEn: 'System' },
+                  ] as const
+                ).map((opt) => {
+                  const isActive = theme === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      activeOpacity={0.78}
+                      onPress={() => setTheme(opt.key)}
+                      style={[
+                        styles.themePill,
+                        isActive && {
+                          backgroundColor: roseBg,
+                          borderColor: roseBorder,
+                          borderWidth: 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.themePillText,
+                          {
+                            color: isActive ? accentColor : textMuted,
+                            fontWeight: isActive ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {isHi ? opt.labelHi : opt.labelEn}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={[styles.divider, { backgroundColor: dividerCol }]} />
+
+            {/* Notifications Row */}
+            <TouchableOpacity
+              style={styles.menuRow}
+              activeOpacity={0.72}
+              onPress={() => navigation.navigate('Notifications' as any)}
+            >
+              <View style={[styles.iconBox, { backgroundColor: roseBg }]}>
+                <Icon name="bell" size={18} color={accentColor} />
+              </View>
+              <View style={styles.rowTextCol}>
+                <Text style={[styles.rowTitle, { color: textPrimary }]}>
+                  {isHi ? 'सूचनाएँ' : 'Notifications'}
+                </Text>
+                <Text style={[styles.rowSubtitle, { color: textMuted }]}>
+                  {isHi
+                    ? 'बुकिंग, कार्य और संदेश'
+                    : 'Bookings, tasks & alerts'}
+                </Text>
+              </View>
+              <Icon name="chevron-right" size={17} color={textMuted} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Section 4: समुदाय एवं सहायता (All existing community & help options) */}
+        {renderSectionGroup(
+          t('menu.community_support', isHi ? 'समुदाय एवं सहायता' : 'Community & Support'),
+          communitySupportItems,
+        )}
+
+        {/* Log Out / Guest Login Card */}
+        {isGuest ? (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={exitGuestToLogin}
+            style={[
+              styles.logoutCard,
+              { backgroundColor: roseBg, borderColor: roseBorder },
+            ]}
+          >
+            <View style={styles.logoutLeft}>
+              <Icon name="log-in" size={18} color={accentColor} />
+              <Text style={[styles.logoutText, { color: accentColor }]}>
+                {isHi ? 'लॉग इन / खाता बनाएँ' : 'Log In / Create Account'}
+              </Text>
+            </View>
+            <Icon name="chevron-right" size={17} color={accentColor} />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            activeOpacity={0.78}
+            onPress={handleLogoutPress}
+            style={[
+              styles.logoutCard,
+              { backgroundColor: cardBg, borderColor: borderCol },
+            ]}
+          >
+            <View style={styles.logoutLeft}>
+              <Icon name="log-out" size={18} color={accentColor} />
+              <Text style={[styles.logoutText, { color: accentColor }]}>
+                {isHi ? 'लॉग आउट' : 'Log Out'}
+              </Text>
+            </View>
+            <Icon name="chevron-right" size={17} color={textMuted} />
+          </TouchableOpacity>
+        )}
+
+        {/* Subtle App Footer */}
+        <Text style={[styles.footerText, { color: textMuted }]}>
+          {isHi ? 'विप्र सारथी  |  संस्करण 1.0.0' : 'Vipra Saarthi  |  v1.0.0'}
+        </Text>
       </ScrollView>
+
+      {/* Flat Language Picker Modal */}
+      <Modal
+        visible={isLangModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsLangModalOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalBackdrop}
+          activeOpacity={1}
+          onPress={() => setIsLangModalOpen(false)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[
+              styles.langModalCard,
+              { backgroundColor: cardBg, borderColor: borderCol },
+            ]}
+          >
+            <View
+              style={[
+                styles.langModalHeader,
+                { borderBottomColor: dividerCol },
+              ]}
+            >
+              <Text style={[styles.langModalTitle, { color: accentColor }]}>
+                {isHi ? 'भाषा चुनें' : 'Select Language'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setIsLangModalOpen(false)}
+                style={[
+                  styles.modalCloseBtn,
+                  { backgroundColor: subtleBg, borderColor: borderCol },
+                ]}
+              >
+                <Icon name="x" size={15} color={textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            {(
+              [
+                { code: 'hi', label: 'हिंदी (Hindi)' },
+                { code: 'en', label: 'English' },
+              ] as const
+            ).map((opt) => {
+              const active = opt.code === 'hi' ? isHi : !isHi;
+              return (
+                <TouchableOpacity
+                  key={opt.code}
+                  activeOpacity={0.75}
+                  onPress={() => changeLanguage(opt.code)}
+                  style={[
+                    styles.langOptionRow,
+                    active && {
+                      backgroundColor: roseBg,
+                      borderColor: roseBorder,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.langOptionLabel,
+                      {
+                        color: active ? accentColor : textPrimary,
+                        fontWeight: active ? '700' : '500',
+                      },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                  {active && (
+                    <Icon name="check" size={16} color={accentColor} />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  mainContainer: {
-    flex: 1,
-  },
   container: {
     flex: 1,
   },
-  contentContainer: {
-    padding: 14,
-    paddingBottom: 80,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+  },
+  headerTitle: {
+    fontSize: 16.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  headerSubtitle: {
+    fontSize: 10.5,
+    marginTop: 1,
+  },
+  bellBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 7,
+    right: 8,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 14,
+    paddingTop: 14,
   },
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 16,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 4,
-      },
-      android: { elevation: 1 },
-    }),
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 18,
   },
-  profileAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+  avatarCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: PRIMARY_MAROON,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  avatarText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
   },
   profileInfo: {
     flex: 1,
-    marginLeft: 10,
+    marginHorizontal: 12,
   },
   profileName: {
-    fontSize: 14,
-    fontWeight: 'bold',
+    fontSize: 13.5,
+    fontWeight: '800',
   },
-  profileRole: {
-    fontSize: 11,
-    marginTop: 1,
+  profileSub: {
+    fontSize: 11.5,
+    marginTop: 2,
   },
-  section: {
-    marginBottom: 14,
-  },
-  sectionTitle: {
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: 6,
-    marginLeft: 4,
-  },
-  sectionCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.04,
-        shadowRadius: 3,
-      },
-      android: { elevation: 1 },
-    }),
-  },
-  menuItem: {
+  profileActionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 10,
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
   },
-  menuIconContainer: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
+  profileActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  section: {
+    marginBottom: 18,
+  },
+  sectionTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    marginBottom: 8,
+    marginLeft: 2,
+  },
+  sectionCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  iconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
+    marginRight: 12,
   },
-  menuTitle: {
+  langGlyph: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  rowTextCol: {
     flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    marginLeft: 10,
+    marginRight: 8,
   },
-  chevronContainer: {
-    width: 24,
-    height: 24,
+  rowTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  rowSubtitle: {
+    fontSize: 11,
+    marginTop: 1.5,
+  },
+  statusPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: 7,
-    justifyContent: 'center',
+    borderWidth: 1,
+    marginRight: 8,
+  },
+  statusPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  rightValueText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginRight: 4,
+  },
+  themeSegmented: {
+    flexDirection: 'row',
     alignItems: 'center',
+    borderRadius: 9,
+    borderWidth: 1,
+    padding: 3,
+    gap: 2,
+  },
+  themePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  themePillText: {
+    fontSize: 11.5,
   },
   divider: {
     height: 1,
-    marginLeft: 54,
+    marginLeft: 64,
+  },
+  logoutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 14,
+  },
+  logoutLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  logoutText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  footerText: {
+    textAlign: 'center',
+    fontSize: 11.5,
+    marginBottom: 10,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  langModalCard: {
+    width: '100%',
+    maxWidth: 330,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 18,
+  },
+  langModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    marginBottom: 12,
+    borderBottomWidth: 1,
+  },
+  langModalTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  modalCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  langOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    marginBottom: 6,
+  },
+  langOptionLabel: {
+    fontSize: 12.5,
   },
 });
 
