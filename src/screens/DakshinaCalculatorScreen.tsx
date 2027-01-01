@@ -40,9 +40,14 @@ const DakshinaCalculatorScreen = () => {
   const navigation = useNavigation();
   const isHi = i18n.language === 'hi';
 
+  const getTodayYmd = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
   const [poojaName, setPoojaName] = useState('');
-  const [startDate, setStartDate] = useState<string>('');
-  const [endDate, setEndDate] = useState<string>('');
+  const [startDate, setStartDate] = useState<string>(() => getTodayYmd());
+  const [endDate, setEndDate] = useState<string>(() => getTodayYmd());
   const [pickerVisible, setPickerVisible] = useState(false);
   const [calendarMode, setCalendarMode] = useState<'start' | 'end'>('start');
 
@@ -56,9 +61,10 @@ const DakshinaCalculatorScreen = () => {
   const [transportAmount, setTransportAmount] = useState('');
 
   const handleReset = () => {
+    const today = getTodayYmd();
     setPoojaName('');
-    setStartDate('');
-    setEndDate('');
+    setStartDate(today);
+    setEndDate(today);
     setAcharyaCount('');
     setAcharyaPerDay('');
     setUpacharyaCount('');

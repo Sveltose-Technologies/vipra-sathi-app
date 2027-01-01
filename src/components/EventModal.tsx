@@ -59,10 +59,15 @@ const EventModal: React.FC<EventModalProps> = ({
   const { i18n } = useTranslation();
   const isHi = i18n.language === 'hi';
 
+  const getCurrentTime24 = () => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
   const [title, setTitle] = useState('');
   const [type, setType] = useState<EventType>('pooja');
   const [status, setStatus] = useState<EventStatus>('upcoming');
-  const [time, setTime] = useState('');
+  const [time, setTime] = useState(() => getCurrentTime24());
   const [description, setDescription] = useState('');
   const [yajmanName, setYajmanName] = useState('');
   const [yajmanPhone, setYajmanPhone] = useState('');
@@ -90,7 +95,7 @@ const EventModal: React.FC<EventModalProps> = ({
     setTitle('');
     setType('pooja');
     setStatus('upcoming');
-    setTime('');
+    setTime(getCurrentTime24());
     setDescription('');
     setYajmanName('');
     setYajmanPhone('');

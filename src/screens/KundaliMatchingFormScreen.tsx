@@ -52,17 +52,26 @@ const KundaliMatchingFormScreen: React.FC = () => {
   const { i18n } = useTranslation();
   const isHi = i18n.language === 'hi' || i18n.language?.startsWith('hi');
 
+  const getCurrentDateDmy = () => {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  };
+  const getCurrentTime24 = () => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
   const [brideDetails, setBrideDetails] = useState({
     name: '',
-    dob: '',
-    tob: '',
+    dob: getCurrentDateDmy(),
+    tob: getCurrentTime24(),
     place: '',
   });
 
   const [groomDetails, setGroomDetails] = useState({
     name: '',
-    dob: '',
-    tob: '',
+    dob: getCurrentDateDmy(),
+    tob: getCurrentTime24(),
     place: '',
   });
 
@@ -97,8 +106,10 @@ const KundaliMatchingFormScreen: React.FC = () => {
   };
 
   const handleReset = () => {
-    setBrideDetails({ name: '', dob: '', tob: '', place: '' });
-    setGroomDetails({ name: '', dob: '', tob: '', place: '' });
+    const defaultDob = getCurrentDateDmy();
+    const defaultTob = getCurrentTime24();
+    setBrideDetails({ name: '', dob: defaultDob, tob: defaultTob, place: '' });
+    setGroomDetails({ name: '', dob: defaultDob, tob: defaultTob, place: '' });
   };
 
   const handleSelectSaved = (item: SavedKundali) => {

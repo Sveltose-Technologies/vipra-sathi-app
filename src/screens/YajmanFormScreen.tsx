@@ -104,9 +104,9 @@ const YajmanFormScreen = () => {
   });
 
   const [dates, setDates] = useState({
-    birthday: existingYajman?.birthday ? new Date(existingYajman.birthday) : null,
-    anniversary: existingYajman?.anniversary ? new Date(existingYajman.anniversary) : null,
-    yearlyProgramDate: existingYajman?.yearlyProgramDate ? new Date(existingYajman.yearlyProgramDate) : null,
+    birthday: existingYajman?.birthday ? new Date(existingYajman.birthday) : new Date(),
+    anniversary: existingYajman?.anniversary ? new Date(existingYajman.anniversary) : new Date(),
+    yearlyProgramDate: existingYajman?.yearlyProgramDate ? new Date(existingYajman.yearlyProgramDate) : new Date(),
     kycDate: existingYajman?.kycDate ? new Date(existingYajman.kycDate) : new Date(),
   });
 

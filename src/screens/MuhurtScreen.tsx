@@ -164,11 +164,16 @@ const MuhurtScreen = () => {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [activeTab, setActiveTab] = useState<TabType>('din');
 
+  const getCurrentTime24 = () => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
   // Personalized Din / Muhurat Calculator State
   const [calcMode, setCalcMode] = useState<CalcMode>('birth');
   const [personName, setPersonName] = useState('');
-  const [birthDate, setBirthDate] = useState<Date | null>(null);
-  const [birthTime, setBirthTime] = useState('08:30');
+  const [birthDate, setBirthDate] = useState<Date | null>(() => new Date());
+  const [birthTime, setBirthTime] = useState(() => getCurrentTime24());
   const [birthLocation, setBirthLocation] = useState('');
   const [selectedRashi, setSelectedRashi] = useState<RashiItem>(RASHI_LIST[0]);
   const [eventDate, setEventDate] = useState<Date>(new Date());
@@ -671,8 +676,8 @@ const MuhurtScreen = () => {
                   style={[styles.resetFormBtn, { backgroundColor: subtleBg, borderColor: borderCol }]}
                   onPress={() => {
                     setPersonName('');
-                    setBirthDate(null);
-                    setBirthTime('08:30');
+                    setBirthDate(new Date());
+                    setBirthTime(getCurrentTime24());
                     setBirthLocation('');
                     setCalcSeed(null);
                     setFormError(null);

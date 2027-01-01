@@ -51,10 +51,19 @@ const KundaliScreen = () => {
 
   const [activeTab, setActiveTab] = useState<'create' | 'saved'>('create');
 
+  const getCurrentDateDmy = () => {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  };
+  const getCurrentTime24 = () => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
   const [createDetails, setCreateDetails] = useState({
     name: '',
-    dob: '',
-    tob: '',
+    dob: getCurrentDateDmy(),
+    tob: getCurrentTime24(),
     place: '',
     gender: 'male' as 'male' | 'female',
   });
